@@ -100,3 +100,29 @@ jobs:
             composeApp/build/compose/binaries/main/msi/*.msi
             composeApp/build/compose/binaries/main/dmg/*.dmg
             composeApp/build/compose/binaries/main/deb/*.deb
+
+  release:
+    name: Publish downloads (GitHub Release)
+    needs: [ android, desktop ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Collect files
+        run: |
+          mkdir out
+          cp dist/ReelCut-android/*.apk out/ReelCut-android.apk
+          find dist -name "*.msi" -exec cp {} out/ReelCut-windows.msi \;
+          find dist -name "*.dmg" -exec cp {} out/ReelCut-mac.dmg \;
+          find dist -name "*.deb" -exec cp {} out/ReelCut-linux.deb \;
+          ls -la out
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v2.1.${{ github.run_number }}" out/* --repo "${{ github.repository }}" --latest \
+            --title "רילקאט 2.1 (בנייה ${{ github.run_number }})" \
+            --notes "קבצי התקנה: אנדרואיד (APK), Windows (MSI), Mac (DMG), Linux (DEB). חינם, בלי חשבון ובלי סימן מים."
