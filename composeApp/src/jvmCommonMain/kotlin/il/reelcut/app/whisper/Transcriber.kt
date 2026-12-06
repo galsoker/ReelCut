@@ -38,6 +38,31 @@ object Transcriber {
         "en" to "Hello everyone, welcome back. Today I'll show you something cool!",
     )
 
+    private var fastEngine: il.reelcut.app.asr.FastAsrEngine? = null
+    private var fastDir: String? = null
+
+    /** FAST path: Ozen-v1 on ONNX Runtime. A minute of video takes seconds. */
+    suspend fun transcribeFast(media: File, modelDir: File, onProgress: (String, Float) -> Unit): List<CaptionLine> = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            onProgress("מחלץ אודיו…", 0f)
+            val pcm = try {
+                Platform.services.media.decodeAudioMono(media, SAMPLE_RATE) { p -> onProgress("מחלץ אודיו…", p * 0.1f) }
+            } catch (e: NoAudioTrackException) { throw TranscriptionException("לסרטון אין פס קול") }
+            if (pcm.size < SAMPLE_RATE / 2) throw TranscriptionException("האודיו קצר מדי")
+            normalize(pcm)
+            if (fastEngine == null || fastDir != modelDir.absolutePath) {
+                onProgress("טוען מודל…", 0.1f)
+                fastEngine?.close()
+                val cores = Runtime.getRuntime().availableProcessors()
+                val threads = if (Platform.services.isDesktop) (cores / 2).coerceIn(2, 8) else (cores / 2).coerceIn(2, 4)
+                fastEngine = Platform.services.createFastEngine(modelDir, threads)
+                fastDir = modelDir.absolutePath
+            }
+            val words = il.reelcut.app.asr.FastTranscriber(fastEngine!!).transcribe(pcm) { p -> onProgress("מתמלל… ${(p * 100).toInt()}%", 0.15f + 0.84f * p) }
+            groupIntoLines(words)
+        }
+    }
+
     fun abort() {
         val p = ctxPtr
         if (p != 0L) WhisperLib.requestAbort(p)

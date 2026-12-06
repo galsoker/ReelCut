@@ -26,8 +26,9 @@ interface PlatformServices {
     fun createAudioPreview(): AudioPreview
     /** Ask the OS to run the 48-hour cleanup periodically, even when the app is closed (where possible). */
     fun scheduleDraftCleanup()
-    /** Path of the FAST Hebrew model shipped inside the app (null if this build has none). */
-    suspend fun builtInModel(): File?
+    /** Folder of the FAST Hebrew model (Ozen-v1 ONNX) shipped inside the app, or null if this build has none. */
+    suspend fun fastModelDir(): File?
+    fun createFastEngine(dir: File, threads: Int): il.reelcut.app.asr.FastAsrEngine
     /** Open an exported video in the system player / file manager. */
     fun openExternally(location: String)
     fun share(location: String)

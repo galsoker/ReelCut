@@ -48,7 +48,7 @@ class ModelManager(private val dir: File) {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    /** FAST built-in model (Ozen-v1, ~65 MB) shipped with the app, found at startup. */
+    /** Folder of the FAST built-in model (Ozen-v1 ONNX, ~70 MB) shipped with the app. */
     private val _builtIn = MutableStateFlow<File?>(null)
     val builtIn: StateFlow<File?> = _builtIn
     fun setBuiltIn(f: File?) { _builtIn.value = f }

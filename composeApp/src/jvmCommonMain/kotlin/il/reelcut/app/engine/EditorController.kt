@@ -123,7 +123,7 @@ class EditorController(val projectId: String, val models: ModelManager) {
         }
         scope.launch { tick() }
         // Prepare the built-in fast model in the background (first run copies it out of the APK, ~1 s).
-        scope.launch { if (models.builtIn.value == null) models.setBuiltIn(runCatching { Platform.services.builtInModel() }.getOrNull()) }
+        scope.launch { if (models.builtIn.value == null) models.setBuiltIn(runCatching { Platform.services.fastModelDir() }.getOrNull()) }
     }
 
     // ------------------------------------------------------------------ state, undo, autosave
@@ -247,7 +247,7 @@ class EditorController(val projectId: String, val models: ModelManager) {
         val p = _project.value ?: return
         transcribeJob?.cancel()
         transcribeJob = scope.launch {
-            val builtIn = models.builtIn.value ?: Platform.services.builtInModel().also { models.setBuiltIn(it) }
+            val builtIn = models.builtIn.value ?: Platform.services.fastModelDir().also { models.setBuiltIn(it) }
             val big = models.readyModel()?.first
             val (model, fast) = when {
                 accurate && big != null -> big to false
@@ -260,7 +260,9 @@ class EditorController(val projectId: String, val models: ModelManager) {
             _transcribeSeconds.value = 0
             val ticker = launch { while (true) { delay(1000); _transcribeSeconds.value++ } }
             try {
-                val lines = Transcriber.transcribe(repo.videoFile(p), model, language, fast) { stage, prog -> _transcription.value = TaskState.Running(stage, prog) }
+                val onProg: (String, Float) -> Unit = { stage, prog -> _transcription.value = TaskState.Running(stage, prog) }
+                val lines = if (fast) Transcriber.transcribeFast(repo.videoFile(p), model, onProg)
+                else Transcriber.transcribe(repo.videoFile(p), model, language, false, onProg)
                 update { it.copy(captions = lines, captionsEnabled = true) }
                 _transcription.value = TaskState.Idle
                 say(if (lines.isEmpty()) "לא זוהה דיבור בסרטון" else "נוצרו ${lines.size} שורות כתוביות תוך ${_transcribeSeconds.value} שנ'. אפשר לערוך כל שורה.")

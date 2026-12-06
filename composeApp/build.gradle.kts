@@ -26,6 +26,9 @@ kotlin {
         val jvmCommonMain by creating { dependsOn(commonMain) }
         androidMain.dependsOn(jvmCommonMain)
         desktopMain.dependsOn(jvmCommonMain)
+        // Same ONNX Runtime engine source for both platforms (each compiles it against its own ORT library).
+        androidMain.kotlin.srcDir("src/onnxShared/kotlin")
+        desktopMain.kotlin.srcDir("src/onnxShared/kotlin")
 
         commonMain.dependencies {
             implementation(compose.runtime)
@@ -48,6 +51,7 @@ kotlin {
             implementation(libs.media3.effect)
             implementation(libs.media3.common)
             implementation(libs.kotlinx.coroutines.android)
+            implementation(libs.onnxruntime.android)
         }
         desktopMain.dependencies {
             implementation(compose.desktop.currentOs)
@@ -55,6 +59,7 @@ kotlin {
             implementation(libs.javacv)
             // FFmpeg with libx264 (GPL build). Distributing the desktop app makes it GPL: publish its source.
             implementation(libs.ffmpeg.platform.gpl)
+            implementation(libs.onnxruntime.jvm)
         }
     }
 }
@@ -108,7 +113,7 @@ android {
     }
     buildFeatures { compose = true }
     lint { disable += "UnsafeOptInUsageError" }
-    androidResources { noCompress += "bin" } // model is copied out once; no point compressing it
+    androidResources { noCompress += listOf("bin", "onnx") } // model is copied out once; no point compressing it
 }
 
 // ---------------------------------------------------------------- Desktop: whisper.cpp native library
@@ -155,4 +160,13 @@ compose.desktop {
             windows { menuGroup = "ReelCut"; perUserInstall = true; dirChooser = true }
         }
     }
+}
+
+// CI check of the fast speech engine (see .github/workflows/build.yml).
+tasks.register<JavaExec>("asrSmokeTest") {
+    val c = kotlin.targets.getByName("desktop").compilations.getByName("main")
+    dependsOn(c.compileTaskProvider)
+    classpath = files(c.output.allOutputs, c.runtimeDependencyFiles)
+    mainClass.set("il.reelcut.app.desktop.AsrSmokeTestKt")
+    args = listOf(project.findProperty("modelDir")?.toString() ?: "", project.findProperty("audio")?.toString() ?: "")
 }

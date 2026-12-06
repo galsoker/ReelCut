@@ -65,20 +65,21 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
         )
     }
 
-    override suspend fun builtInModel(): File? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val name = "ggml-ozen-v1-q8_0.bin"
-        val out = File(context.filesDir, "models/$name")
-        val size = runCatching { context.assets.openFd("models/$name").use { it.length } }.getOrNull()
-            ?: runCatching { context.assets.open("models/$name").use { it.available().toLong() } }.getOrNull()
-            ?: return@withContext null
-        if (!out.exists() || out.length() != size) {
-            out.parentFile?.mkdirs()
-            val tmp = File(out.path + ".tmp")
-            context.assets.open("models/$name").use { i -> tmp.outputStream().use { i.copyTo(it, 1 shl 20) } }
-            tmp.renameTo(out)
+    override suspend fun fastModelDir(): File? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val names = runCatching { context.assets.list("models/ozen")?.toList() }.getOrNull().orEmpty()
+        if ("encoder.int8.onnx" !in names) return@withContext null
+        val out = File(context.filesDir, "models/ozen").apply { mkdirs() }
+        val stamp = File(out, ".version")
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+        if (stamp.takeIf { it.exists() }?.readText() != version) {
+            // Copied once per app install/update: ONNX Runtime needs real files.
+            for (n in names) context.assets.open("models/ozen/$n").use { i -> File(out, n).outputStream().use { i.copyTo(it, 1 shl 20) } }
+            stamp.writeText(version)
         }
         out
     }
+
+    override fun createFastEngine(dir: File, threads: Int): il.reelcut.app.asr.FastAsrEngine = il.reelcut.app.asr.OzenEngine(dir, threads)
 
     override fun openExternally(location: String) {
         context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(location), "video/mp4")

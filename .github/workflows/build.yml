@@ -20,7 +20,7 @@ jobs:
         id: cache
         with:
           path: model-out
-          key: ozen-v1-onnx-int8-v2
+          key: ozen-v1-onnx-int8-v3
       - name: Convert + quantize + smoke test
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -29,7 +29,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: fast-model
-          path: model-out/
+          path: model-out/ozen/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: asr-sample
+          path: model-out/he16.f32
 
   android:
     name: Android APK
@@ -41,7 +45,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: fast-model
-          path: composeApp/src/androidMain/assets/models
+          path: composeApp/src/androidMain/assets/models/ozen
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -72,7 +76,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: fast-model
-          path: composeApp/desktopResources/common/models
+          path: composeApp/desktopResources/common/models/ozen
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -81,6 +85,14 @@ jobs:
       - name: Build installer (whisper.cpp is compiled here too)
         shell: bash
         run: ./gradlew :composeApp:packageDistributionForCurrentOS --stacktrace
+      - uses: actions/download-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: asr-sample
+          path: sample
+      - name: Fast Hebrew engine check (Kotlin + ONNX Runtime)
+        if: matrix.os == 'ubuntu-latest'
+        run: ./gradlew :composeApp:asrSmokeTest -PmodelDir=$PWD/composeApp/desktopResources/common/models/ozen -Paudio=$PWD/sample/he16.f32
       - uses: actions/upload-artifact@v4
         with:
           name: ReelCut-desktop-${{ matrix.os }}
