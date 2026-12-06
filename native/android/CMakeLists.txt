@@ -15,8 +15,9 @@ set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     # dotprod + fp16 make q8_0 models 2-3x faster. Supported by almost every phone since 2018
-    # (Cortex-A55/A75 and newer). For very old phones (Cortex-A53/A73 only) change to "armv8-a".
-    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+    # (Cortex-A55/A75 and newer). For very old phones (Cortex-A53/A73 only) remove these two lines.
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -march=armv8.2-a+dotprod+fp16")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=armv8.2-a+dotprod+fp16")
 endif()
 
 FetchContent_Declare(

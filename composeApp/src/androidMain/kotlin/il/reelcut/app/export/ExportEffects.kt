@@ -15,6 +15,7 @@ import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
+import androidx.media3.effect.TextureOverlay
 import com.google.common.collect.ImmutableList
 import il.reelcut.app.model.ColorFilters
 import il.reelcut.app.model.Project
@@ -82,7 +83,7 @@ object ExportEffects {
             add(Presentation.createForWidthAndHeight(outW, outH, Presentation.LAYOUT_SCALE_TO_FIT))
             val hasOverlay = (project.captionsEnabled && project.captions.isNotEmpty()) || project.textLayers.isNotEmpty()
             if (hasOverlay) {
-                add(OverlayEffect(ImmutableList.of(ExportOverlay(FrameRenderer(project, outW, outH), clock))))
+                add(OverlayEffect(ImmutableList.of<TextureOverlay>(ExportOverlay(FrameRenderer(project, outW, outH), clock))))
             }
             if (project.motion.fadeIn || project.motion.fadeOut) {
                 add(RgbMatrix { pts, _ ->
