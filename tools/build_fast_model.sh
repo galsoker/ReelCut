@@ -20,8 +20,9 @@ out = sys.argv[1]
 d = snapshot_download("itayinbar/Ozen-v1", local_dir="ozen-src")
 for f in ["tokenizer.json", "generation_config.json", "config.json", "preprocessor_config.json", "tokenizer_config.json", "special_tokens_map.json"]:
     if os.path.exists(f"{d}/{f}"): shutil.copy(f"{d}/{f}", out)
-quantize_dynamic(f"{d}/onnx/encoder_model.onnx", f"{out}/encoder.int8.onnx", weight_type=QuantType.QInt8)
-quantize_dynamic(f"{d}/onnx/decoder_model_merged.onnx", f"{out}/decoder.int8.onnx", weight_type=QuantType.QInt8, extra_options={"EnableSubgraph": True})
+# Only MatMul/Gemm (99% of the weights): ConvInteger is missing in ONNX Runtime Mobile/Java builds.
+quantize_dynamic(f"{d}/onnx/encoder_model.onnx", f"{out}/encoder.int8.onnx", weight_type=QuantType.QInt8, per_channel=True, op_types_to_quantize=["MatMul", "Gemm"])
+quantize_dynamic(f"{d}/onnx/decoder_model_merged.onnx", f"{out}/decoder.int8.onnx", weight_type=QuantType.QInt8, per_channel=True, op_types_to_quantize=["MatMul", "Gemm"], extra_options={"EnableSubgraph": True})
 for n in ["encoder.int8.onnx", "decoder.int8.onnx"]:
     s = ort.InferenceSession(f"{out}/{n}")
     print(f"== {n} ({os.path.getsize(f'{out}/{n}')//1_000_000} MB)")

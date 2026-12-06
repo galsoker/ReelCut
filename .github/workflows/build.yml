@@ -20,7 +20,7 @@ jobs:
         id: cache
         with:
           path: model-out
-          key: ozen-v1-onnx-int8-v3
+          key: ozen-v1-onnx-int8-v4
       - name: Convert + quantize + smoke test
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
