@@ -21,13 +21,13 @@ d = snapshot_download("itayinbar/Ozen-v1", local_dir="ozen-src")
 for f in ["tokenizer.json", "generation_config.json", "config.json", "preprocessor_config.json", "tokenizer_config.json", "special_tokens_map.json"]:
     if os.path.exists(f"{d}/{f}"): shutil.copy(f"{d}/{f}", out)
 quantize_dynamic(f"{d}/onnx/encoder_model.onnx", f"{out}/encoder.int8.onnx", weight_type=QuantType.QInt8)
-quantize_dynamic(f"{d}/onnx/decoder_model_merged.onnx", f"{out}/decoder.int8.onnx", weight_type=QuantType.QInt8)
+quantize_dynamic(f"{d}/onnx/decoder_model_merged.onnx", f"{out}/decoder.int8.onnx", weight_type=QuantType.QInt8, extra_options={"EnableSubgraph": True})
 for n in ["encoder.int8.onnx", "decoder.int8.onnx"]:
     s = ort.InferenceSession(f"{out}/{n}")
     print(f"== {n} ({os.path.getsize(f'{out}/{n}')//1_000_000} MB)")
     for i in s.get_inputs()[:6] + s.get_inputs()[-2:]: print("  in ", i.name, i.shape, i.type)
     for o in s.get_outputs()[:4]: print("  out", o.name, o.shape, o.type)
-print("generation_config:", open(f"{d}/generation_config.json").read())
+print("generation_config:", json.dumps(json.load(open(f"{d}/generation_config.json"))))
 tok = json.load(open(f"{d}/tokenizer.json"))
 print("tokenizer model:", tok["model"]["type"], "decoder:", json.dumps(tok.get("decoder"))[:200], "pre:", json.dumps(tok.get("pre_tokenizer"))[:120])
 print("added tokens:", [(t["id"], t["content"]) for t in tok["added_tokens"]][:40])
@@ -45,7 +45,11 @@ audio = np.fromfile("he16.f32", dtype=np.float32)
 proc = AutoProcessor.from_pretrained("ozen-src")
 model = AutoModelForSpeechSeq2Seq.from_pretrained("ozen-src")
 feats = proc(audio, sampling_rate=16000, return_tensors="pt").input_features
-ids = model.generate(feats, max_new_tokens=200)
+from transformers import GenerationMixin
+g0 = json.load(open(f"{out}/generation_config.json"))
+# The model card says: plain generate, no language/task tokens (not Whisper's own generate()).
+ids = GenerationMixin.generate(model, input_features=feats, max_new_tokens=200,
+                               decoder_start_token_id=g0.get("decoder_start_token_id", 1), eos_token_id=g0.get("eos_token_id", 2))
 print("REFERENCE (PyTorch):", proc.batch_decode(ids, skip_special_tokens=True)[0])
 print("REFERENCE ids:", ids[0].tolist()[:12])
 np.save("feats.npy", feats.numpy())
