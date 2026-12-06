@@ -100,7 +100,7 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "2.0.0"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        ndk { abiFilters += listOf("arm64-v8a") } // real phones; add "x86_64" to test on an emulator
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared")
