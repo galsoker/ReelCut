@@ -26,6 +26,8 @@ class OzenEngine(dir: File, threads: Int) : FastAsrEngine {
     private val enc = env.createSession(File(dir, "encoder.int8.onnx").absolutePath, opts)
     private val dec = env.createSession(File(dir, "decoder.int8.onnx").absolutePath, opts)
     override val tokenizer = ByteLevelTokenizer(File(dir, "tokenizer.json"))
+    /** Prints the top-5 tokens of the first steps (CI equivalence check). */
+    var debugSteps = 0
 
     private val gen = Json.parseToJsonElement(File(dir, "generation_config.json").readText()).jsonObject
     private val startId = gen["decoder_start_token_id"]?.jsonPrimitive?.int ?: 1
@@ -77,6 +79,10 @@ class OzenEngine(dir: File, threads: Int) : FastAsrEngine {
                             if (k in suppress) continue
                             val v = buf.get(base + k)
                             if (v > bestV) { bestV = v; best = k }
+                        }
+                        if (step < debugSteps) {
+                            val top = (0 until vocab).sortedByDescending { buf.get(base + it) }.take(5)
+                            println("KOTLIN step $step top5: " + top.joinToString { "$it:%.3f".format(buf.get(base + it)) })
                         }
                         if (step == 0) first = res else if (last !== first) last?.close()
                         last = res

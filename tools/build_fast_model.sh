@@ -80,7 +80,9 @@ for step in range(200):
     for n, v in past.items():
         feed[n] = enc_kv.get(n, v) if ".encoder." in n and step > 0 else v
     res = dict(zip(outs_names, dec.run(None, {k: v for k, v in feed.items() if k in names})))
-    nxt = int(res["logits"][0, -1].argmax())
+    lg = res["logits"][0, -1]
+    if step < 4: print(f"PYTHON step {step} top5:", ", ".join(f"{i}:{lg[i]:.3f}" for i in lg.argsort()[::-1][:5]))
+    nxt = int(lg.argmax())
     for n in list(past):
         p = n.replace("past_key_values", "present")
         if ".encoder." in n:
@@ -89,7 +91,7 @@ for step in range(200):
     if nxt == gen.get("eos_token_id"): break
     tokens.append(nxt); feed_ids = np.array([[nxt]], dtype=np.int64)
 print("ONNX int8 greedy:", proc.tokenizer.decode(tokens, skip_special_tokens=True), f"({time.time()-t:.2f}s)")
-print("ONNX ids:", tokens[:12])
+print("ONNX ids:", tokens[:12], "onnxruntime", ort.__version__)
 PY
 fi
 cp he16.f32 "$OUT/../he16.f32" 2>/dev/null || true

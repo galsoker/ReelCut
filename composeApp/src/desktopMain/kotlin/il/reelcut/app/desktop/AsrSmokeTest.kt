@@ -13,8 +13,10 @@ fun main(args: Array<String>) {
     val pcm = FloatArray(b.remaining() / 4) { b.float }
     val engine = OzenEngine(File(args[0]), 4)
     // 1) Engine alone on the whole clip: must equal the PyTorch reference printed by the model job.
+    engine.debugSteps = 4
     val direct = engine.tokenizer.decode(engine.decode(il.reelcut.app.asr.MelFeatures().compute(pcm), 200))
     println("KOTLIN DIRECT (must match REFERENCE): $direct")
+    engine.debugSteps = 0
     val t0 = System.nanoTime()
     val words = runBlocking { FastTranscriber(engine).transcribe(pcm) {} }
     val ms = (System.nanoTime() - t0) / 1_000_000

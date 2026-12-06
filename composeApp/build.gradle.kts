@@ -9,6 +9,18 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// JavaCPP classifier of the machine building the desktop app (CI builds each OS on its own runner).
+val javacppPlatform: String = run {
+    val os = System.getProperty("os.name").lowercase()
+    val arch = System.getProperty("os.arch").lowercase()
+    val a = if (arch.contains("aarch64") || arch.contains("arm64")) "arm64" else "x86_64"
+    when {
+        os.contains("win") -> "windows-$a"
+        os.contains("mac") -> "macosx-$a"
+        else -> "linux-$a"
+    }
+}
+
 kotlin {
     androidTarget {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -56,9 +68,12 @@ kotlin {
         desktopMain.dependencies {
             implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutines.swing)
-            implementation(libs.javacv)
-            // FFmpeg with libx264 (GPL build). Distributing the desktop app makes it GPL: publish its source.
-            implementation(libs.ffmpeg.platform.gpl)
+            implementation(libs.javacv) { exclude(group = "org.bytedeco", module = "opencv") ; exclude(group = "org.bytedeco", module = "openblas"); exclude(group = "org.bytedeco", module = "flycapture"); exclude(group = "org.bytedeco", module = "libdc1394"); exclude(group = "org.bytedeco", module = "libfreenect"); exclude(group = "org.bytedeco", module = "libfreenect2"); exclude(group = "org.bytedeco", module = "librealsense"); exclude(group = "org.bytedeco", module = "librealsense2"); exclude(group = "org.bytedeco", module = "videoinput"); exclude(group = "org.bytedeco", module = "artoolkitplus"); exclude(group = "org.bytedeco", module = "flandmark"); exclude(group = "org.bytedeco", module = "leptonica"); exclude(group = "org.bytedeco", module = "tesseract") }
+            // FFmpeg with libx264 (GPL build), native libraries for THIS OS only (keeps installers small).
+            // Distributing the desktop app makes it GPL: publish its source.
+            implementation("org.bytedeco:ffmpeg:${libs.versions.ffmpeg.get()}")
+            implementation("org.bytedeco:ffmpeg:${libs.versions.ffmpeg.get()}:$javacppPlatform-gpl")
+            implementation("org.bytedeco:javacpp:${libs.versions.javacv.get()}:$javacppPlatform")
             implementation(libs.onnxruntime.jvm)
         }
     }
