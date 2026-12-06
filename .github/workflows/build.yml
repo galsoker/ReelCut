@@ -10,12 +10,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  model:
+    name: Fast Hebrew model (Ozen-v1 -> ggml q8_0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: model-out
+          key: ozen-v1-ggml-q8_0-v1
+      - name: Convert + quantize + smoke test
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null
+          tools/build_fast_model.sh model-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fast-model
+          path: model-out/ggml-ozen-v1-q8_0.bin
+
   android:
     name: Android APK
+    needs: model
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: fast-model
+          path: composeApp/src/androidMain/assets/models
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -34,6 +60,7 @@ jobs:
 
   desktop:
     name: Desktop (${{ matrix.os }})
+    needs: model
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +69,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: fast-model
+          path: composeApp/desktopResources/common/models
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

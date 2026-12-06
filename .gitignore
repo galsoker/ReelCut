@@ -6,3 +6,11 @@ local.properties
 .cxx/
 .externalNativeBuild/
 captures/
+composeApp/src/androidMain/assets/models/
+composeApp/desktopResources/common/models/
+composeApp/desktopResources/windows/
+composeApp/desktopResources/macos/
+composeApp/desktopResources/linux/
+native/desktop/build/
+work/
+model-out/

@@ -30,4 +30,9 @@ object DesktopPaths {
         )
         return dirs.map { File(it, name) }.firstOrNull { it.exists() }
     }
+
+    fun builtInModel(): File? = listOfNotNull(
+        System.getProperty("compose.application.resources.dir")?.let { File(it, "models") },
+        File("desktopResources/common/models"), File("composeApp/desktopResources/common/models"),
+    ).map { File(it, "ggml-ozen-v1-q8_0.bin") }.firstOrNull { it.exists() && it.length() > 1_000_000 }
 }

@@ -66,10 +66,16 @@ std::string toStd(JNIEnv *env, jstring s) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_il_reelcut_app_whisper_WhisperLib_initContext(JNIEnv *env, jobject, jstring modelPath) {
+Java_il_reelcut_app_whisper_WhisperLib_initContext(JNIEnv *env, jobject, jstring modelPath, jboolean dtw) {
     std::string path = toStd(env, modelPath);
     whisper_context_params cparams = whisper_context_default_params();
     cparams.use_gpu = false;
+    if (dtw) {
+        // Word-accurate timestamps from cross-attention (DTW). Works for any model size.
+        cparams.dtw_token_timestamps = true;
+        cparams.dtw_aheads_preset = WHISPER_AHEADS_N_TOP_MOST;
+        cparams.dtw_n_top = 2;
+    }
     whisper_context *ctx = whisper_init_from_file_with_params(path.c_str(), cparams);
     if (!ctx) {
         LOGE("Failed to load model: %s", path.c_str());
@@ -194,6 +200,12 @@ Java_il_reelcut_app_whisper_WhisperLib_tokenStartMs(JNIEnv *, jobject, jlong ptr
 JNIEXPORT jlong JNICALL
 Java_il_reelcut_app_whisper_WhisperLib_tokenEndMs(JNIEnv *, jobject, jlong ptr, jint i, jint j) {
     return (jlong) whisper_full_get_token_data(asEngine(ptr)->ctx, i, j).t1 * 10;
+}
+
+JNIEXPORT jlong JNICALL
+Java_il_reelcut_app_whisper_WhisperLib_tokenDtwMs(JNIEnv *, jobject, jlong ptr, jint i, jint j) {
+    int64_t t = whisper_full_get_token_data(asEngine(ptr)->ctx, i, j).t_dtw;
+    return t < 0 ? (jlong) -1 : (jlong) t * 10;
 }
 
 JNIEXPORT jfloat JNICALL

@@ -48,6 +48,10 @@ class ModelManager(private val dir: File) {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** FAST built-in model (Ozen-v1, ~65 MB) shipped with the app, found at startup. */
+    private val _builtIn = MutableStateFlow<File?>(null)
+    val builtIn: StateFlow<File?> = _builtIn
+    fun setBuiltIn(f: File?) { _builtIn.value = f }
     private var job: Job? = null
     private val _state = MutableStateFlow<State>(State.Missing)
     val state: StateFlow<State> = _state

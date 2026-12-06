@@ -122,6 +122,8 @@ class EditorController(val projectId: String, val models: ModelManager) {
             _thumbs.value = withContext(Dispatchers.IO) { runCatching { Platform.services.media.thumbnails(repo.videoFile(p), p.sourceDurationMs, 14, 120) }.getOrDefault(emptyList()) }
         }
         scope.launch { tick() }
+        // Prepare the built-in fast model in the background (first run copies it out of the APK, ~1 s).
+        scope.launch { if (models.builtIn.value == null) models.setBuiltIn(runCatching { Platform.services.builtInModel() }.getOrNull()) }
     }
 
     // ------------------------------------------------------------------ state, undo, autosave
@@ -234,20 +236,38 @@ class EditorController(val projectId: String, val models: ModelManager) {
 
     // ------------------------------------------------------------------ captions
 
+    private val _transcribeSeconds = MutableStateFlow(0)
+    /** Seconds since transcription started (the UI shows it so the user sees it's working). */
+    val transcribeSeconds: StateFlow<Int> = _transcribeSeconds.asStateFlow()
+
+    /**
+     * @param accurate false = FAST built-in model (Ozen-v1, seconds), true = big ivrit.ai Turbo (minutes on a phone).
+     */
     fun transcribe(language: SpeechLanguage, accurate: Boolean) {
         val p = _project.value ?: return
-        val model = models.readyModel()?.first ?: run { say("יש להוריד קודם את מודל העברית"); return }
         transcribeJob?.cancel()
         transcribeJob = scope.launch {
+            val builtIn = models.builtIn.value ?: Platform.services.builtInModel().also { models.setBuiltIn(it) }
+            val big = models.readyModel()?.first
+            val (model, fast) = when {
+                accurate && big != null -> big to false
+                accurate -> { say("למצב 'דיוק מרבי' צריך קודם להוריד את המודל הגדול"); return@launch }
+                builtIn != null -> builtIn to true
+                big != null -> big to false
+                else -> { say("אין מודל תמלול בגרסה הזו. הורידו את המודל."); return@launch }
+            }
             _transcription.value = TaskState.Running("מתחיל…", 0f)
+            _transcribeSeconds.value = 0
+            val ticker = launch { while (true) { delay(1000); _transcribeSeconds.value++ } }
             try {
-                val lines = Transcriber.transcribe(repo.videoFile(p), model, language, accurate) { stage, prog -> _transcription.value = TaskState.Running(stage, prog) }
+                val lines = Transcriber.transcribe(repo.videoFile(p), model, language, fast) { stage, prog -> _transcription.value = TaskState.Running(stage, prog) }
                 update { it.copy(captions = lines, captionsEnabled = true) }
                 _transcription.value = TaskState.Idle
-                say(if (lines.isEmpty()) "לא זוהה דיבור בסרטון" else "נוצרו ${lines.size} שורות כתוביות. אפשר לערוך כל שורה.")
+                say(if (lines.isEmpty()) "לא זוהה דיבור בסרטון" else "נוצרו ${lines.size} שורות כתוביות תוך ${_transcribeSeconds.value} שנ'. אפשר לערוך כל שורה.")
             } catch (e: CancellationException) { throw e
             } catch (e: OutOfMemoryError) { Transcriber.release(); _transcription.value = TaskState.Error("אין מספיק זיכרון. סגרו אפליקציות אחרות ונסו שוב.")
-            } catch (e: Exception) { _transcription.value = TaskState.Error(e.message ?: "התמלול נכשל") }
+            } catch (e: Exception) { _transcription.value = TaskState.Error(e.message ?: "התמלול נכשל")
+            } finally { ticker.cancel() }
         }
     }
 

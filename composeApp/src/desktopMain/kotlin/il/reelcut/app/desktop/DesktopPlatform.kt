@@ -30,6 +30,8 @@ class DesktopPlatform : PlatformServices {
         }
     }
 
+    override suspend fun builtInModel(): File? = DesktopPaths.builtInModel()
+
     override fun openExternally(location: String) { runCatching { Desktop.getDesktop().open(File(location)) } }
 
     /** "Share" on desktop = show the file in its folder, ready to drag into TikTok/Instagram/YouTube. */

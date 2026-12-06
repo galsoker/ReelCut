@@ -58,7 +58,7 @@ object Transcriber {
         media: File,
         model: File,
         language: SpeechLanguage,
-        accurate: Boolean,
+        fastModel: Boolean,
         onProgress: (String, Float) -> Unit,
     ): List<CaptionLine> = withContext(Dispatchers.Default) {
         mutex.withLock {
@@ -74,7 +74,7 @@ object Transcriber {
             if (ctxPtr == 0L || loadedPath != model.absolutePath) {
                 onProgress("טוען מודל עברית לזיכרון…", 0.09f)
                 release()
-                ctxPtr = WhisperLib.initContext(model.absolutePath)
+                ctxPtr = WhisperLib.initContext(model.absolutePath, true)
                 if (ctxPtr == 0L) throw TranscriptionException("טעינת המודל נכשלה (חוסר זיכרון או קובץ פגום)")
                 loadedPath = model.absolutePath
             }
@@ -82,11 +82,13 @@ object Transcriber {
             val cores = Runtime.getRuntime().availableProcessors()
             // Phones: big cores only. Desktops: use most cores.
             val threads = if (Platform.services.isDesktop) (cores - 1).coerceIn(2, 16) else (cores - 2).coerceIn(2, 6)
-            onProgress("מתמלל… 0%", 0.12f)
+            onProgress("מתמלל…", 0.12f)
+            // Fast built-in model: greedy decoding, no prompt (it was distilled without prompts).
+            // Big model: beam search 2 + prompt for punctuation. Beam 5 was ~2x slower for a tiny gain.
             val rc = WhisperLib.transcribe(
                 ctxPtr, pcm, language.code, threads,
-                beamSize = if (accurate) 5 else 1,
-                initialPrompt = prompts[language.code],
+                beamSize = if (fastModel) 1 else 2,
+                initialPrompt = if (fastModel) null else prompts[language.code],
                 listener = WhisperProgressListener { p -> onProgress("מתמלל… $p%", 0.12f + 0.86f * p / 100f) },
             )
             if (rc == -2) throw TranscriptionException("התמלול בוטל")
@@ -106,7 +108,7 @@ object Transcriber {
         if (peak in 1e-4f..0.5f) { val g = 0.9f / peak; for (i in pcm.indices) pcm[i] *= g }
     }
 
-    private class RawWord(val bytes: ByteArrayOutputStream, var start: Long, var end: Long)
+    private class RawWord(val bytes: ByteArrayOutputStream, var start: Long, var end: Long, var dtw: Long = -1)
 
     private fun collectWords(ptr: Long, pcm: FloatArray): List<CaptionWord> {
         val result = ArrayList<CaptionWord>()
@@ -125,17 +127,23 @@ object Transcriber {
                 if (bytes.isEmpty()) continue
                 val t0 = WhisperLib.tokenStartMs(ptr, i, j)
                 val t1 = WhisperLib.tokenEndMs(ptr, i, j)
+                val dtw = WhisperLib.tokenDtwMs(ptr, i, j)
                 val startsWord = bytes[0] == ' '.code.toByte()
                 if (current == null || startsWord) {
-                    current = RawWord(ByteArrayOutputStream(), t0, t1).also { raw.add(it) }
+                    current = RawWord(ByteArrayOutputStream(), t0, t1, dtw).also { raw.add(it) }
                 }
                 current.bytes.write(bytes)
                 current.end = maxOf(current.end, t1)
             }
-            val segWords = raw.mapNotNull { w ->
-                val text = cleanWord(decodeUtf8(w.bytes.toByteArray()))
-                if (text.isEmpty()) null else CaptionWord(text, w.start, w.end)
-            }
+            val kept = raw.mapNotNull { w -> cleanWord(decodeUtf8(w.bytes.toByteArray())).takeIf { it.isNotEmpty() }?.let { it to w } }
+            // DTW gives the moment each word is spoken; a word lasts until the next one starts.
+            val dtwOk = kept.isNotEmpty() && kept.all { it.second.dtw in (segStart - 300)..(segEnd + 300) } &&
+                kept.zipWithNext().all { (a, b) -> b.second.dtw >= a.second.dtw }
+            val segWords = if (dtwOk) kept.mapIndexed { k, (text, w) ->
+                val start = w.dtw.coerceIn(segStart, segEnd)
+                val next = kept.getOrNull(k + 1)?.second?.dtw ?: segEnd
+                CaptionWord(text, start, maxOf(next.coerceIn(segStart, segEnd), start + 80))
+            } else kept.map { (text, w) -> CaptionWord(text, w.start, w.end) }
             result.addAll(fixTimes(segWords, segStart, segEnd))
         }
         return result

@@ -191,7 +191,8 @@ private fun Transport(c: EditorController, p: Project, position: Long) {
             Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "השהיה (רווח)" else "ניגון (רווח)", Modifier.size(30.dp))
         }
         Spacer(Modifier.width(12.dp))
-        Text("${formatTime(position)} / ${formatTime(p.outputDurationMs)}", style = MaterialTheme.typography.titleMedium)
+        // Times are left-to-right ("0:01.3 / 0:26.8"), even inside the Hebrew UI.
+        Text("${formatTime(position)} / ${formatTime(p.outputDurationMs)}", style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr), color = Color.White)
         Spacer(Modifier.weight(1f))
         IconButton(onClick = c::splitAtPlayhead) { Icon(Icons.Default.ContentCut, "פיצול במיקום הנוכחי (S)") }
     }

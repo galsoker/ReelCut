@@ -26,6 +26,8 @@ interface PlatformServices {
     fun createAudioPreview(): AudioPreview
     /** Ask the OS to run the 48-hour cleanup periodically, even when the app is closed (where possible). */
     fun scheduleDraftCleanup()
+    /** Path of the FAST Hebrew model shipped inside the app (null if this build has none). */
+    suspend fun builtInModel(): File?
     /** Open an exported video in the system player / file manager. */
     fun openExternally(location: String)
     fun share(location: String)

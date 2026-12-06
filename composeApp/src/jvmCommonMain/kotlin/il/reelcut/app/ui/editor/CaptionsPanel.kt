@@ -69,7 +69,7 @@ fun CaptionsPanel(c: EditorController, p: Project) {
     val selectedId by c.selectedCaptionId.collectAsState()
     val position by c.position.collectAsState()
     var language by rememberSaveable { mutableStateOf(SpeechLanguage.HEBREW) }
-    var accurate by rememberSaveable { mutableStateOf(true) }
+    var accurate by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     var importProgress by remember { mutableStateOf<Float?>(null) }
     var importFailed by remember { mutableStateOf(false) }
@@ -81,42 +81,50 @@ fun CaptionsPanel(c: EditorController, p: Project) {
     val saveText = ui.rememberTextSaver { ok -> c.say(if (ok) "הקובץ נשמר" else "השמירה בוטלה") }
 
     // ---------------- model + transcription
-    when (val s = modelState) {
-        ModelManager.State.Missing, is ModelManager.State.Failed -> {
-            Text("כתוביות אוטומטיות בעברית – בלי אינטרנט", style = MaterialTheme.typography.titleMedium)
-            Text("הורדה חד-פעמית של מודל ivrit.ai (כ-870MB, מומלץ ב-Wi-Fi). אחר כך התמלול רץ כולו על המכשיר, בחינם ובפרטיות מלאה.", color = TextDim, style = MaterialTheme.typography.bodySmall)
-            if (s is ModelManager.State.Failed) Text(s.message, color = Accent, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { c.models.startDownload() }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(6.dp)); Text("הורדת המודל") }
-                OutlinedButton(onClick = pickModel) { Icon(Icons.Default.FileOpen, null); Spacer(Modifier.width(6.dp)); Text("ייבוא קובץ מודל") }
-            }
-            if (s is ModelManager.State.Failed) TextButton(onClick = { c.models.startDownload(ModelManager.IVRIT_TURBO_F16) }) { Text("לנסות את הקובץ הרשמי של ivrit.ai (1.6GB)") }
-            importProgress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
-            if (importFailed) Text("הקובץ שנבחר אינו מודל whisper.cpp (ggml) תקין.", color = Accent, style = MaterialTheme.typography.bodySmall)
-        }
-        is ModelManager.State.Downloading -> {
-            Text("מוריד את מודל העברית…", style = MaterialTheme.typography.titleMedium)
-            LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-            Text("${s.downloadedBytes / 1_000_000}MB מתוך ${s.totalBytes / 1_000_000}MB • אפשר להמשיך לערוך", color = TextDim, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { c.models.cancelDownload() }) { Text("עצירה (אפשר להמשיך אחר כך)") }
-        }
-        is ModelManager.State.Ready -> when (val t = task) {
-            is TaskState.Running -> {
-                Text(t.stage, style = MaterialTheme.typography.titleSmall)
-                LinearProgressIndicator(progress = { t.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                TextButton(onClick = c::cancelTranscription) { Text("ביטול") }
+    val builtIn by c.models.builtIn.collectAsState()
+    val seconds by c.transcribeSeconds.collectAsState()
+    val bigReady = modelState is ModelManager.State.Ready
+    val running = task as? TaskState.Running
+    if (running != null) {
+        Text("${running.stage}  ${seconds} שנ'", style = MaterialTheme.typography.titleSmall)
+        // whisper reports progress per 30 s window: short clips jump from 0 to 100, so show motion meanwhile.
+        if (running.progress <= 0.13f || running.progress >= 0.98f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+        else LinearProgressIndicator(progress = { running.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+        TextButton(onClick = c::cancelTranscription) { Text("ביטול") }
+    } else {
+        Text("כתוביות אוטומטיות – בלי אינטרנט", style = MaterialTheme.typography.titleMedium)
+        if (task is TaskState.Error) { Text((task as TaskState.Error).message, color = Accent); TextButton(onClick = c::dismissTranscriptionError) { Text("סגירה") } }
+        ChipRow(listOf(false, true), accurate, { if (it) "דיוק מרבי (מודל 870MB)" else "מהיר (מובנה)" }) { accurate = it }
+        Text(
+            if (accurate) "מודל ivrit.ai Turbo: הכי מדויק, אבל בטלפון לוקח דקות. במחשב מהיר."
+            else "מודל עברי קל שמובנה באפליקציה: סרטון של דקה תוך שניות.",
+            color = TextDim, style = MaterialTheme.typography.labelSmall,
+        )
+        Spacer(Modifier.height(6.dp))
+        ChipRow(SpeechLanguage.entries, language, { it.label }) { language = it }
+        val needsDownload = (accurate && !bigReady) || (!accurate && builtIn == null && !bigReady)
+        if (needsDownload) when (val s = modelState) {
+            is ModelManager.State.Downloading -> {
+                Text("מוריד את המודל הגדול…", style = MaterialTheme.typography.titleSmall)
+                LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                Text("${s.downloadedBytes / 1_000_000}MB מתוך ${s.totalBytes / 1_000_000}MB • אפשר להמשיך לערוך", color = TextDim, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { c.models.cancelDownload() }) { Text("עצירה (אפשר להמשיך אחר כך)") }
             }
             else -> {
-                if (t is TaskState.Error) { Text(t.message, color = Accent); TextButton(onClick = c::dismissTranscriptionError) { Text("סגירה") } }
-                ChipRow(SpeechLanguage.entries, language, { it.label }) { language = it }
-                Spacer(Modifier.height(6.dp))
-                ChipRow(listOf(true, false), accurate, { if (it) "דיוק מרבי" else "מהיר" }) { accurate = it }
+                if (s is ModelManager.State.Failed) Text(s.message, color = Accent, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = { c.transcribe(language, accurate) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                    Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp))
-                    Text(if (p.captions.isEmpty()) "יצירת כתוביות אוטומטיות" else "תמלול מחדש (יחליף את הקיימות)")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { c.models.startDownload() }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(6.dp)); Text("הורדת המודל הגדול") }
+                    OutlinedButton(onClick = pickModel) { Icon(Icons.Default.FileOpen, null); Spacer(Modifier.width(6.dp)); Text("ייבוא קובץ מודל") }
                 }
+                importProgress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
+                if (importFailed) Text("הקובץ שנבחר אינו מודל whisper.cpp (ggml) תקין.", color = Accent, style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { c.transcribe(language, accurate) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp))
+                Text(if (p.captions.isEmpty()) "יצירת כתוביות אוטומטיות" else "תמלול מחדש (יחליף את הקיימות)")
             }
         }
     }

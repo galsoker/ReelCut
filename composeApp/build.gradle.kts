@@ -71,6 +71,8 @@ android {
 
     sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")
     sourceSets["main"].res.srcDirs("src/androidMain/res")
+    // The FAST Hebrew model (models/ggml-ozen-v1-q8_0.bin) is put here by CI or tools/build_fast_model.sh.
+    sourceSets["main"].assets.srcDirs("src/androidMain/assets")
 
     defaultConfig {
         applicationId = "il.reelcut.app"
@@ -106,6 +108,7 @@ android {
     }
     buildFeatures { compose = true }
     lint { disable += "UnsafeOptInUsageError" }
+    androidResources { noCompress += "bin" } // model is copied out once; no point compressing it
 }
 
 // ---------------------------------------------------------------- Desktop: whisper.cpp native library

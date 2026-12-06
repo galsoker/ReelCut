@@ -65,6 +65,21 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
         )
     }
 
+    override suspend fun builtInModel(): File? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val name = "ggml-ozen-v1-q8_0.bin"
+        val out = File(context.filesDir, "models/$name")
+        val size = runCatching { context.assets.openFd("models/$name").use { it.length } }.getOrNull()
+            ?: runCatching { context.assets.open("models/$name").use { it.available().toLong() } }.getOrNull()
+            ?: return@withContext null
+        if (!out.exists() || out.length() != size) {
+            out.parentFile?.mkdirs()
+            val tmp = File(out.path + ".tmp")
+            context.assets.open("models/$name").use { i -> tmp.outputStream().use { i.copyTo(it, 1 shl 20) } }
+            tmp.renameTo(out)
+        }
+        out
+    }
+
     override fun openExternally(location: String) {
         context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(location), "video/mp4")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))

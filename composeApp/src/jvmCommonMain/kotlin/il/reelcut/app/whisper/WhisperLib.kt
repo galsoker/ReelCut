@@ -14,7 +14,7 @@ object WhisperLib {
         loader()
     }
 
-    external fun initContext(modelPath: String): Long
+    external fun initContext(modelPath: String, dtw: Boolean): Long
     external fun freeContext(ptr: Long)
     external fun requestAbort(ptr: Long)
 
@@ -37,6 +37,8 @@ object WhisperLib {
     external fun tokenBytes(ptr: Long, i: Int, j: Int): ByteArray
     external fun tokenStartMs(ptr: Long, i: Int, j: Int): Long
     external fun tokenEndMs(ptr: Long, i: Int, j: Int): Long
+    /** DTW word-level time of a token in ms, or -1. */
+    external fun tokenDtwMs(ptr: Long, i: Int, j: Int): Long
     external fun tokenProbability(ptr: Long, i: Int, j: Int): Float
     external fun systemInfo(): String
 }
