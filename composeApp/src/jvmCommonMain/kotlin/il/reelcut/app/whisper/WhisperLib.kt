@@ -1,0 +1,42 @@
+package il.reelcut.app.whisper
+
+/** Called from native code during transcription. [progress] is 0..100. */
+fun interface WhisperProgressListener {
+    fun onProgress(progress: Int)
+}
+
+/** Thin JNI wrapper around whisper.cpp (see src/main/cpp/whisper_jni.cpp). */
+object WhisperLib {
+    /** Set by each platform at startup: Android uses System.loadLibrary, desktop loads the file from app resources. */
+    @Volatile var loader: () -> Unit = { System.loadLibrary("whisper_jni") }
+
+    init {
+        loader()
+    }
+
+    external fun initContext(modelPath: String): Long
+    external fun freeContext(ptr: Long)
+    external fun requestAbort(ptr: Long)
+
+    /** Returns 0 on success, -2 if aborted, other values on failure. */
+    external fun transcribe(
+        ptr: Long,
+        samples: FloatArray,
+        language: String,
+        threads: Int,
+        beamSize: Int,
+        initialPrompt: String?,
+        listener: WhisperProgressListener?,
+    ): Int
+
+    external fun segmentCount(ptr: Long): Int
+    external fun segmentStartMs(ptr: Long, i: Int): Long
+    external fun segmentEndMs(ptr: Long, i: Int): Long
+    external fun tokenCount(ptr: Long, i: Int): Int
+    external fun tokenIsText(ptr: Long, i: Int, j: Int): Boolean
+    external fun tokenBytes(ptr: Long, i: Int, j: Int): ByteArray
+    external fun tokenStartMs(ptr: Long, i: Int, j: Int): Long
+    external fun tokenEndMs(ptr: Long, i: Int, j: Int): Long
+    external fun tokenProbability(ptr: Long, i: Int, j: Int): Float
+    external fun systemInfo(): String
+}

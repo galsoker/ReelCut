@@ -1,0 +1,243 @@
+package il.reelcut.app.ui.editor
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.dp
+import il.reelcut.app.engine.EditorController
+import il.reelcut.app.engine.TaskState
+import il.reelcut.app.model.CaptionAlign
+import il.reelcut.app.model.CaptionAnchor
+import il.reelcut.app.model.CaptionLine
+import il.reelcut.app.model.CaptionPreset
+import il.reelcut.app.model.CaptionStyle
+import il.reelcut.app.model.HighlightMode
+import il.reelcut.app.model.Project
+import il.reelcut.app.platform.LocalPlatformUi
+import il.reelcut.app.ui.theme.Accent
+import il.reelcut.app.ui.theme.Accent2
+import il.reelcut.app.ui.theme.Surface2
+import il.reelcut.app.ui.theme.TextDim
+import il.reelcut.app.whisper.ModelManager
+import il.reelcut.app.whisper.SpeechLanguage
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CaptionsPanel(c: EditorController, p: Project) {
+    val ui = LocalPlatformUi.current
+    val modelState by c.models.state.collectAsState()
+    val task by c.transcription.collectAsState()
+    val selectedId by c.selectedCaptionId.collectAsState()
+    val position by c.position.collectAsState()
+    var language by rememberSaveable { mutableStateOf(SpeechLanguage.HEBREW) }
+    var accurate by rememberSaveable { mutableStateOf(true) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var importProgress by remember { mutableStateOf<Float?>(null) }
+    var importFailed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val pickModel = ui.rememberFilePicker(listOf("*/*")) { f ->
+        if (f != null) scope.launch { importProgress = 0f; importFailed = !c.models.importModel(f) { importProgress = it }; importProgress = null }
+    }
+    val pickSubs = ui.rememberFilePicker(listOf("application/x-subrip", "text/vtt", "text/*")) { f -> if (f != null) c.importSubtitles(f.readText()) }
+    val saveText = ui.rememberTextSaver { ok -> c.say(if (ok) "הקובץ נשמר" else "השמירה בוטלה") }
+
+    // ---------------- model + transcription
+    when (val s = modelState) {
+        ModelManager.State.Missing, is ModelManager.State.Failed -> {
+            Text("כתוביות אוטומטיות בעברית – בלי אינטרנט", style = MaterialTheme.typography.titleMedium)
+            Text("הורדה חד-פעמית של מודל ivrit.ai (כ-870MB, מומלץ ב-Wi-Fi). אחר כך התמלול רץ כולו על המכשיר, בחינם ובפרטיות מלאה.", color = TextDim, style = MaterialTheme.typography.bodySmall)
+            if (s is ModelManager.State.Failed) Text(s.message, color = Accent, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { c.models.startDownload() }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(6.dp)); Text("הורדת המודל") }
+                OutlinedButton(onClick = pickModel) { Icon(Icons.Default.FileOpen, null); Spacer(Modifier.width(6.dp)); Text("ייבוא קובץ מודל") }
+            }
+            if (s is ModelManager.State.Failed) TextButton(onClick = { c.models.startDownload(ModelManager.IVRIT_TURBO_F16) }) { Text("לנסות את הקובץ הרשמי של ivrit.ai (1.6GB)") }
+            importProgress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
+            if (importFailed) Text("הקובץ שנבחר אינו מודל whisper.cpp (ggml) תקין.", color = Accent, style = MaterialTheme.typography.bodySmall)
+        }
+        is ModelManager.State.Downloading -> {
+            Text("מוריד את מודל העברית…", style = MaterialTheme.typography.titleMedium)
+            LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            Text("${s.downloadedBytes / 1_000_000}MB מתוך ${s.totalBytes / 1_000_000}MB • אפשר להמשיך לערוך", color = TextDim, style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { c.models.cancelDownload() }) { Text("עצירה (אפשר להמשיך אחר כך)") }
+        }
+        is ModelManager.State.Ready -> when (val t = task) {
+            is TaskState.Running -> {
+                Text(t.stage, style = MaterialTheme.typography.titleSmall)
+                LinearProgressIndicator(progress = { t.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                TextButton(onClick = c::cancelTranscription) { Text("ביטול") }
+            }
+            else -> {
+                if (t is TaskState.Error) { Text(t.message, color = Accent); TextButton(onClick = c::dismissTranscriptionError) { Text("סגירה") } }
+                ChipRow(SpeechLanguage.entries, language, { it.label }) { language = it }
+                Spacer(Modifier.height(6.dp))
+                ChipRow(listOf(true, false), accurate, { if (it) "דיוק מרבי" else "מהיר" }) { accurate = it }
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { c.transcribe(language, accurate) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp))
+                    Text(if (p.captions.isEmpty()) "יצירת כתוביות אוטומטיות" else "תמלול מחדש (יחליף את הקיימות)")
+                }
+            }
+        }
+    }
+
+    // ---------------- import / export
+    FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = pickSubs) { Icon(Icons.Default.Upload, null); Spacer(Modifier.width(4.dp)); Text("ייבוא SRT/VTT") }
+        if (p.captions.isNotEmpty()) {
+            TextButton(onClick = { saveText("captions.srt", "application/x-subrip", c.exportSrt()) }) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(4.dp)); Text("SRT") }
+            TextButton(onClick = { saveText("captions.vtt", "text/vtt", c.exportVtt(karaoke = false)) }) { Text("VTT") }
+            TextButton(onClick = { saveText("captions_karaoke.vtt", "text/vtt", c.exportVtt(karaoke = true)) }) { Text("VTT קריוקי") }
+        }
+    }
+    if (p.captions.isEmpty()) return
+
+    SwitchRow("צריבת כתוביות בסרטון", p.captionsEnabled) { b -> c.update { it.copy(captionsEnabled = b) } }
+
+    // ---------------- style
+    val st = c.editingStyle(p)
+    val target = p.captions.firstOrNull { it.id == selectedId }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionTitle(if (target == null) "סגנון לכל הכתוביות" else "סגנון לשורה הנבחרת בלבד")
+        Spacer(Modifier.weight(1f))
+        if (target != null) TextButton(onClick = { c.selectedCaptionId.value = null }) { Text("חזרה לסגנון כללי") }
+    }
+    ChipRow(CaptionPreset.entries, st.preset, { it.label }) { pr ->
+        c.updateStyle { old -> CaptionStyle.preset(pr).let { if (old.anchor == CaptionAnchor.FREE && pr != CaptionPreset.HEADLINE) it.copy(anchor = old.anchor, x = old.x, y = old.y) else it } }
+    }
+    Spacer(Modifier.height(6.dp))
+    FontRow(st.fontId) { f -> c.updateStyle { it.copy(fontId = f) } }
+    CommitSlider("גודל", st.sizeFraction, 0.022f..0.11f, { "${(it * 1000).roundToInt()}" }) { v -> c.updateStyle { it.copy(sizeFraction = v) } }
+    Text("צבע טקסט", style = MaterialTheme.typography.labelMedium)
+    ColorRow(st.textColor, { col -> c.updateStyle { it.copy(textColor = col) } })
+    CommitSlider("שקיפות טקסט", st.textOpacity, 0.2f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.updateStyle { it.copy(textOpacity = v) } }
+    SwitchRow("רקע מאחורי הטקסט", st.showBackground) { b -> c.updateStyle { it.copy(showBackground = b) } }
+    if (st.showBackground) {
+        ColorRow(st.backgroundColor, { col -> c.updateStyle { it.copy(backgroundColor = col or 0xFF000000.toInt()) } })
+        CommitSlider("שקיפות רקע", st.backgroundOpacity, 0.1f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.updateStyle { it.copy(backgroundOpacity = v) } }
+    }
+    SwitchRow("הדגשת המילה המדוברת", st.highlightActiveWord) { b -> c.updateStyle { it.copy(highlightActiveWord = b) } }
+    if (st.highlightActiveWord) {
+        ChipRow(HighlightMode.entries, st.highlightMode, { it.label }) { m -> c.updateStyle { it.copy(highlightMode = m) } }
+        Spacer(Modifier.height(4.dp))
+        ColorRow(st.highlightColor, { col -> c.updateStyle { it.copy(highlightColor = col) } })
+    }
+    CommitSlider("קו מתאר", st.strokeWidth, 0f..0.3f, { if (it < 0.01f) "ללא" else "${(it * 100).roundToInt()}" }) { v -> c.updateStyle { it.copy(strokeWidth = v) } }
+    CommitSlider("צל", st.shadow, 0f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.updateStyle { it.copy(shadow = v) } }
+    SwitchRow("צל רך מוסט (סגנון כותרת)", st.dropShadow) { b -> c.updateStyle { it.copy(dropShadow = b) } }
+    Text("מילים בכל פעם", style = MaterialTheme.typography.labelMedium)
+    ChipRow(listOf(0, 1, 2, 3), st.wordsPerChunk, { if (it == 0) "כל השורה" else "$it" }) { n -> c.updateStyle { it.copy(wordsPerChunk = n) } }
+    SwitchRow("אנימציית כניסה קצרה", st.popIn) { b -> c.updateStyle { it.copy(popIn = b) } }
+    CommitSlider("הטיה", st.tiltDeg, -12f..12f, { "${it.roundToInt()}°" }) { v -> c.updateStyle { it.copy(tiltDeg = v) } }
+    Text("יישור", style = MaterialTheme.typography.labelMedium)
+    ChipRow(CaptionAlign.entries, st.align, { it.label }) { a -> c.updateStyle { it.copy(align = a) } }
+    Text("מיקום (או גררו את הכתובית בתצוגה)", style = MaterialTheme.typography.labelMedium)
+    ChipRow(CaptionAnchor.entries, st.anchor, { it.label }) { a -> c.updateStyle { it.copy(anchor = a) } }
+    Spacer(Modifier.height(6.dp))
+    Button(onClick = c::applyStyleToAll, colors = ButtonDefaults.buttonColors(containerColor = Accent2)) { Text("החלת הסגנון על כל הכתוביות") }
+
+    // ---------------- timing
+    SectionTitle("סנכרון")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(-500L, -100L, 100L, 500L).forEach { d ->
+            OutlinedButton(onClick = { c.shiftAllCaptions(d) }) { Text((if (d > 0) "+" else "−") + "%.1f".format(kotlin.math.abs(d) / 1000.0)) }
+        }
+    }
+    Text("מזיז את כל הכתוביות קדימה או אחורה.", color = TextDim, style = MaterialTheme.typography.labelSmall)
+
+    // ---------------- lines
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionTitle("שורות (${p.captions.size}) – הקישו לעריכה")
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = c::addCaptionAtPlayhead) { Icon(Icons.Default.Add, null); Text("שורה חדשה") }
+    }
+    val currentSource = c.sourcePosition(position)
+    p.captions.forEach { line ->
+        val active = currentSource >= line.startMs && currentSource < line.endMs
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(10.dp))
+                .background(if (active) Accent.copy(alpha = 0.25f) else Surface2)
+                .clickable { c.mapper.sourceRangeToOutput(line.startMs, line.endMs).firstOrNull()?.let { c.seekTo(it.first) }; editing = line.id }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(formatTime(line.startMs), color = TextDim, style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(48.dp))
+            Text(line.text, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), modifier = Modifier.weight(1f))
+            if (line.style != null) Text("סגנון משלה", color = Accent2, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+    editing?.let { id -> p.captions.firstOrNull { it.id == id }?.let { CaptionEditDialog(c, it, p.captions.lastOrNull()?.id == id) { editing = null } } }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CaptionEditDialog(c: EditorController, line: CaptionLine, isLast: Boolean, onClose: () -> Unit) {
+    var text by remember(line.id) { mutableStateOf(line.text) }
+    val save = { if (text != line.text) c.setCaptionText(line.id, text) }
+    AlertDialog(
+        onDismissRequest = { save(); onClose() },
+        title = { Text("עריכת כתובית • ${formatTime(line.startMs)}–${formatTime(line.endMs)}") },
+        text = {
+            Column {
+                AppTextField(text, { text = it }, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                Text("תזמון", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(onClick = { c.shiftCaption(line.id, -100) }) { Text("כולה −0.1") }
+                    TextButton(onClick = { c.shiftCaption(line.id, 100) }) { Text("כולה +0.1") }
+                    TextButton(onClick = { c.setCaptionEdges(line.id, -100, 0) }) { Text("התחלה −0.1") }
+                    TextButton(onClick = { c.setCaptionEdges(line.id, 0, 100) }) { Text("סוף +0.1") }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(onClick = { save(); c.splitCaption(line.id); onClose() }, enabled = text.trim().contains(' ')) { Text("פיצול") }
+                    TextButton(onClick = { save(); c.mergeCaptionWithNext(line.id); onClose() }, enabled = !isLast) { Text("איחוד עם הבאה") }
+                    TextButton(onClick = { save(); c.selectedCaptionId.value = line.id; onClose() }) { Text("סגנון לשורה זו") }
+                    if (line.style != null) TextButton(onClick = { c.clearLineStyle(line.id); onClose() }) { Text("ביטול סגנון שורה") }
+                    TextButton(onClick = { c.deleteCaption(line.id); onClose() }) { Text("מחיקה", color = Accent) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { save(); onClose() }) { Text("שמירה") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("ביטול") } },
+    )
+}

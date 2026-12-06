@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(reelcut_native C CXX)
+
+include(FetchContent)
+
+# ---- whisper.cpp (MIT) is downloaded automatically at the first build ----
+set(WHISPER_CPP_VERSION "v1.7.6" CACHE STRING "whisper.cpp git tag")
+
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    # dotprod + fp16 make q8_0 models 2-3x faster. Supported by almost every phone since 2018
+    # (Cortex-A55/A75 and newer). For very old phones (Cortex-A53/A73 only) change to "armv8-a".
+    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+endif()
+
+FetchContent_Declare(
+    whisper
+    URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/${WHISPER_CPP_VERSION}.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(whisper)
+
+add_library(whisper_jni SHARED ../whisper_jni.cpp)
+target_link_libraries(whisper_jni PRIVATE whisper android log)
+# Google Play requires 16 KB page alignment for native libraries (Android 15+ devices).
+target_link_options(whisper_jni PRIVATE "-Wl,-z,max-page-size=16384")

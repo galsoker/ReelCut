@@ -1,0 +1,183 @@
+package il.reelcut.app.ui.editor
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import il.reelcut.app.engine.EditorController
+import il.reelcut.app.engine.RecordState
+import il.reelcut.app.engine.TaskState
+import il.reelcut.app.model.ColorFilters
+import il.reelcut.app.model.Project
+import il.reelcut.app.platform.LocalPlatformUi
+import il.reelcut.app.ui.theme.Accent
+import il.reelcut.app.ui.theme.Green
+import il.reelcut.app.ui.theme.Surface2
+import il.reelcut.app.ui.theme.TextDim
+import kotlin.math.roundToInt
+
+// ============================================================ EDIT
+
+@Composable
+fun EditPanel(c: EditorController, p: Project) {
+    val sel by c.selectedSegment.collectAsState()
+    val i = sel.coerceIn(0, (p.segments.size - 1).coerceAtLeast(0))
+    val seg = p.segments.getOrNull(i) ?: return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = c::splitAtPlayhead, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Icon(Icons.Default.ContentCut, null); Spacer(Modifier.width(6.dp)); Text("פיצול כאן") }
+        OutlinedButton(onClick = { c.deleteSegment(i) }, enabled = p.segments.size > 1) { Icon(Icons.Default.Delete, null); Spacer(Modifier.width(6.dp)); Text("מחיקת קטע") }
+    }
+    SectionTitle("קיצוץ קטע ${i + 1} מתוך ${p.segments.size}  •  ${formatTime(seg.durationMs)}")
+    var range by remember(seg.id, seg.sourceStartMs, seg.sourceEndMs) { mutableStateOf(seg.sourceStartMs.toFloat()..seg.sourceEndMs.toFloat()) }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        RangeSlider(value = range, onValueChange = { r -> if (r.endInclusive - r.start >= 300f) range = r },
+            onValueChangeFinished = { c.setSegmentRange(i, range.start.toLong(), range.endInclusive.toLong()) },
+            valueRange = 0f..p.sourceDurationMs.toFloat().coerceAtLeast(1f))
+    }
+    Row {
+        Text("התחלה ${formatTime(range.start.toLong())}", color = TextDim, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+        Text("סוף ${formatTime(range.endInclusive.toLong())}", color = TextDim, style = MaterialTheme.typography.labelMedium)
+    }
+    SectionTitle("שמע מקורי")
+    CommitSlider("עוצמת הסרטון המקורי", p.originalVolume, 0f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.update { it.copy(originalVolume = v) } }
+    OutlinedButton(onClick = { c.update { it.copy(originalVolume = if (it.originalVolume > 0f) 0f else 1f) } }) { Text(if (p.originalVolume > 0f) "השתקה" else "ביטול השתקה") }
+    Spacer(Modifier.height(8.dp))
+    Text("טיפ: גררו על ציר הזמן כדי לנווט. במחשב: רווח לניגון, חיצים לקפיצה, S לפיצול.", color = TextDim, style = MaterialTheme.typography.labelSmall)
+}
+
+// ============================================================ FILTERS
+
+private data class Look(val name: String, val f: ColorFilters)
+private val looks = listOf(
+    Look("טבעי", ColorFilters()), Look("בהיר", ColorFilters(0.06f, 0.05f, 8f)), Look("חי", ColorFilters(0f, 0.12f, 25f)),
+    Look("דרמטי", ColorFilters(-0.04f, 0.25f, -10f)), Look("רך", ColorFilters(0.04f, -0.12f, -8f)), Look("שחור-לבן", ColorFilters(0f, 0.1f, -100f)),
+)
+
+@Composable
+fun FiltersPanel(c: EditorController, p: Project) {
+    SectionTitle("מראה מוכן")
+    ChipRow(looks, looks.firstOrNull { it.f == p.filters }, { it.name }) { lk -> c.update { it.copy(filters = lk.f) } }
+    SectionTitle("כוונון")
+    CommitSlider("בהירות", p.filters.brightness, -0.5f..0.5f, { "${(it * 200).roundToInt()}" }) { v -> c.update { it.copy(filters = it.filters.copy(brightness = v)) } }
+    CommitSlider("ניגודיות", p.filters.contrast, -0.5f..0.5f, { "${(it * 200).roundToInt()}" }) { v -> c.update { it.copy(filters = it.filters.copy(contrast = v)) } }
+    CommitSlider("רוויה", p.filters.saturation, -100f..100f, { "${it.roundToInt()}" }) { v -> c.update { it.copy(filters = it.filters.copy(saturation = v)) } }
+    SectionTitle("תנועה ומעברים")
+    SwitchRow("כניסה מהשחור (Fade-in)", p.motion.fadeIn) { b -> c.update { it.copy(motion = it.motion.copy(fadeIn = b)) } }
+    SwitchRow("יציאה לשחור (Fade-out)", p.motion.fadeOut) { b -> c.update { it.copy(motion = it.motion.copy(fadeOut = b)) } }
+    SwitchRow("זום איטי עדין", p.motion.slowZoom, "התקרבות של 8% לאורך הסרטון") { b -> c.update { it.copy(motion = it.motion.copy(slowZoom = b)) } }
+}
+
+// ============================================================ VOICE
+
+@Composable
+fun VoicePanel(c: EditorController, p: Project) {
+    val ui = LocalPlatformUi.current
+    val record by c.record.collectAsState()
+    val denoise by c.denoiseVoice.collectAsState()
+    val task by c.audioTask.collectAsState()
+    val sil by c.silenceSettings.collectAsState()
+    val askMic = ui.rememberMicPermission { c.startRecording() }
+    val pickAudio = ui.rememberFilePicker(listOf("audio/*", "video/*")) { f -> if (f != null) c.importVoice(f) }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val recording = record is RecordState.Recording || record is RecordState.Countdown
+        FilledIconButton(
+            onClick = { if (recording) c.stopRecording() else askMic() }, enabled = record !is RecordState.Processing,
+            modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFFF3B30)),
+        ) { Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, if (recording) "עצירה" else "הקלטה", Modifier.size(32.dp)) }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            when (val r = record) {
+                RecordState.Idle -> { Text("הקלטת וייסאובר", style = MaterialTheme.typography.titleSmall); Text("מתחילה מהמיקום הנוכחי, אחרי ספירה 3-2-1", color = TextDim, style = MaterialTheme.typography.labelSmall) }
+                is RecordState.Countdown -> Text("מתחילים בעוד ${r.n}…", style = MaterialTheme.typography.titleSmall)
+                is RecordState.Recording -> { Text("מקליט… ${formatTime(r.elapsedMs)}", color = Color(0xFFFF6B60), style = MaterialTheme.typography.titleSmall); LinearProgressIndicator(progress = { (r.level * 6f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = Green) }
+                is RecordState.Processing -> { Text(r.stage, style = MaterialTheme.typography.titleSmall); LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(onClick = pickAudio, enabled = record == RecordState.Idle) { Icon(Icons.Default.AudioFile, null); Spacer(Modifier.width(6.dp)); Text("העלאת קובץ קול") }
+    SwitchRow("סינון רעשי רקע", denoise, "מזגן, מאוורר, רחש ורוח (חל על הקלטות חדשות)") { c.denoiseVoice.value = it }
+    SwitchRow("הנמכת הסרטון המקורי בזמן דיבור (Ducking)", p.duckingEnabled) { b -> c.update { it.copy(duckingEnabled = b) } }
+    if (p.duckingEnabled) CommitSlider("עוצמת המקור בזמן דיבור", p.duckLevel, 0f..0.8f, { "${(it * 100).roundToInt()}%" }) { v -> c.update { it.copy(duckLevel = v) } }
+
+    // ---------------- dead-air removal
+    SectionTitle("הסרת קטעים מתים ורצף דיבור")
+    Text("מזהה שתיקות ארוכות, נשימות כבדות ורעש ריק, ומחבר את הדיבור ברצף עם מעבר רך (בלי קליקים).", color = TextDim, style = MaterialTheme.typography.labelSmall)
+    CommitSlider("להסיר שתיקות ארוכות מ-", sil.minSilenceMs.toFloat(), 200f..1500f, { "%.2f שנ'".format(it / 1000f) }) { v -> c.silenceSettings.value = sil.copy(minSilenceMs = v.roundToInt()) }
+    CommitSlider("מרווח נשימה טבעי שנשאר", sil.keepPaddingMs.toFloat(), 40f..300f, { "%.2f שנ'".format(it / 1000f) }) { v -> c.silenceSettings.value = sil.copy(keepPaddingMs = v.roundToInt()) }
+    CommitSlider("רגישות (נמוך = שומר דיבור שקט)", sil.sensitivityDb, 4f..20f, { "${it.roundToInt()} dB" }) { v -> c.silenceSettings.value = sil.copy(sensitivityDb = v) }
+    SwitchRow("להסיר גם נשימות כבדות", sil.removeBreaths) { c.silenceSettings.value = sil.copy(removeBreaths = it) }
+    when (val t = task) {
+        is TaskState.Running -> { Text(t.stage); LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) }
+        is TaskState.Error -> Text(t.message, color = Accent)
+        TaskState.Idle -> {}
+    }
+
+    if (p.voiceClips.isNotEmpty()) SectionTitle("קטעי קול (${p.voiceClips.size})")
+    p.voiceClips.forEach { clip ->
+        Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(10.dp)).background(Surface2).padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(Green)); Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("${clip.label} • מ-${formatTime(clip.offsetMs)} • ${formatTime(clip.durationMs)}", style = MaterialTheme.typography.bodyMedium)
+                    if (clip.removedMs > 0) Text("הוסרו ${formatTime(clip.removedMs)} של שקט", color = Green, style = MaterialTheme.typography.labelSmall)
+                }
+                IconButton(onClick = { c.deleteVoiceClip(clip.id) }) { Icon(Icons.Default.Delete, "מחיקה") }
+            }
+            c.voiceWarning(clip)?.let { Text(it, color = Color(0xFFFF9500), style = MaterialTheme.typography.labelSmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                TextButton(onClick = { c.removeSilences(clip.id) }, enabled = task !is TaskState.Running) { Icon(Icons.Default.FastForward, null); Spacer(Modifier.width(4.dp)); Text("הסרת שתיקות") }
+                if (clip.originalFileName != null) TextButton(onClick = { c.restoreOriginalVoice(clip.id) }) { Icon(Icons.Default.Restore, null); Text("מקור") }
+                IconButton(onClick = { c.alignVoiceToStart(clip.id) }) { Icon(Icons.Default.VerticalAlignTop, "יישור להתחלת הסרטון") }
+                IconButton(onClick = { c.moveVoiceToPlayhead(clip.id) }) { Icon(Icons.Default.MyLocation, "הזזה למיקום הנוכחי") }
+            }
+        }
+    }
+    Text("טיפ: הקליטו עם אוזניות כדי לשמוע את הסרטון בלי שהמיקרופון יקלוט אותו.", color = TextDim, style = MaterialTheme.typography.labelSmall)
+}
