@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   model:
-    name: Fast Hebrew model (Ozen-v1 -> ggml q8_0)
+    name: Fast Hebrew model (Ozen-v1 -> ONNX int8)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -20,7 +20,7 @@ jobs:
         id: cache
         with:
           path: model-out
-          key: ozen-v1-ggml-q8_0-v1
+          key: ozen-v1-onnx-int8-v1
       - name: Convert + quantize + smoke test
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: fast-model
-          path: model-out/ggml-ozen-v1-q8_0.bin
+          path: model-out/
 
   android:
     name: Android APK
