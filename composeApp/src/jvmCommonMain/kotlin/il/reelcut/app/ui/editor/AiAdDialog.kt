@@ -67,6 +67,9 @@ import il.reelcut.app.engine.EditorController
 import il.reelcut.app.engine.adChecklist
 import il.reelcut.app.engine.buildAiAd
 import il.reelcut.app.engine.voiceFit
+import il.reelcut.app.engine.UgcClip
+import il.reelcut.app.engine.UgcOptions
+import il.reelcut.app.engine.buildUgc
 import il.reelcut.app.model.CaptionPreset
 import il.reelcut.app.model.MusicCategory
 import il.reelcut.app.music.MusicLibrary
@@ -98,7 +101,7 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
     var tighten by remember { mutableStateOf(true) }
     var mute by remember { mutableStateOf(true) }
     var trimVideo by remember { mutableStateOf(true) }
-    var preset by remember { mutableStateOf(CaptionPreset.HEADLINE) }
+    var preset by remember { mutableStateOf(CaptionPreset.UGC_ENERGY) }
     var category by remember { mutableStateOf(MusicCategory.ENERGETIC) }
     var music by remember { mutableStateOf<MusicSynth.Spec?>(MusicLibrary.tracks.first()) }
     var musicVol by remember { mutableStateOf(0.1f) }
@@ -109,6 +112,13 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var stage by remember { mutableStateOf<Pair<String, Float>?>(null) }
     var done by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(1) }   // 0 voiceover ad, 1 UGC auto-editor
+    val bRolls = remember { androidx.compose.runtime.mutableStateListOf<UgcClip>() }
+    var prompt by remember { mutableStateOf("") }
+    var cutSilence by remember { mutableStateOf(true) }
+    var cutFillers by remember { mutableStateOf(true) }
+    var cutRetakes by remember { mutableStateOf(true) }
+    var punchIn by remember { mutableStateOf(true) }
 
     LaunchedEffect(voices) { if (voiceId == null) voiceId = voices.lastOrNull()?.id }
     val voice = voices.firstOrNull { it.id == voiceId }
@@ -122,6 +132,7 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
         }
     }
     fun stopPreview() { c.audioPreview.stop(); previewing = null }
+    val pickBRoll = LocalPlatformUi.current.rememberFilePicker(listOf("video/*")) { f -> if (f != null) bRolls.add(UgcClip(f, f.nameWithoutExtension)) }
 
     Dialog(onDismissRequest = { stopPreview(); onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth(0.96f).heightIn(max = 760.dp), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.background) {
@@ -132,7 +143,11 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
                     Text("מודעת AI", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                     IconButton(onClick = { stopPreview(); onClose() }) { Icon(Icons.Default.Close, "סגירה") }
                 }
-                Text("בוחרים וויסאובר, כתוביות ומוזיקה, ולחיצה אחת עורכת את כל הסרטון למודעה.", color = TextDim)
+                Text("לחיצה אחת עורכת את כל הסרטון למודעה. כל פריט נשאר לעריכה בציר הזמן.", color = TextDim)
+                if (stage == null && !done) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("UGC אוטומטי (מדבר למצלמה)", mode == 1) { mode = 1 }
+                    Pill("וויסאובר על הסרטון", mode == 0) { mode = 0 }
+                }
 
                 if (stage != null || done) {
                     Spacer(Modifier.height(16.dp))
@@ -152,8 +167,30 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
                     return@Column
                 }
 
+                if (mode == 1) {
+                    Section("1 · B-Roll (צילומי מוצר, שימוש, תוצאות)")
+                    Text("כל קטע יוצג 1.5–3 שניות מעל הדיבור, בלי לעצור את הקול. אפשר לכתוב מילה, והקטע יופיע כשהיא נאמרת.", color = TextDim, style = MaterialTheme.typography.bodySmall)
+                    bRolls.forEachIndexed { i, b ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(Surface1).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(b.label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                AppTextField(b.keyword, { bRolls[i] = b.copy(keyword = it) }, Modifier.fillMaxWidth(), label = "להציג כשנאמר (לא חובה)", singleLine = true)
+                            }
+                            IconButton(onClick = { bRolls.removeAt(i) }) { Icon(Icons.Default.Delete, "הסרה", tint = TextDim) }
+                        }
+                    }
+                    OutlinedButton(onClick = pickBRoll, modifier = Modifier.padding(top = 4.dp)) { Text("+ הוספת B-Roll") }
+                    Section("2 · חיתוך וקצב")
+                    ToggleRow("חיתוך שתיקות (מעל 0.35 שנ')", cutSilence) { cutSilence = it }
+                    ToggleRow("חיתוך \"אממ\", היסוסים וגמגומים", cutFillers) { cutFillers = it }
+                    ToggleRow("חיתוך משפטים שהתחילו מחדש", cutRetakes) { cutRetakes = it }
+                    ToggleRow("זום קפיצה (רחב ↔ קרוב כל 2.5–4 שנ')", punchIn) { punchIn = it }
+                    Section("הנחיות חופשיות (לא חובה)")
+                    AppTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = "למשל: קצב מהיר / בלי מוזיקה / כתוביות למעלה / הוק: …", singleLine = false)
+                }
                 // ---------------- voiceover
-                Section("1 · וויסאובר")
+                if (mode == 0) Section("1 · וויסאובר")
+                if (mode == 0) {
                 Choice(voiceId == null, "בלי וויסאובר (הקול המקורי של הסרטון)") { stopPreview(); voiceId = null }
                 voices.forEach { v ->
                     Row(
@@ -194,14 +231,15 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
                     }
                 }
 
+                }
                 // ---------------- captions
-                Section("2 · סגנון כתוביות")
+                Section(if (mode == 1) "3 · סגנון כתוביות" else "2 · סגנון כתוביות")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CaptionPreset.entries.forEach { pr -> PresetCard(pr, pr == preset) { preset = pr } }
                 }
 
                 // ---------------- music
-                Section("3 · מוזיקת רקע")
+                Section(if (mode == 1) "4 · מוזיקת רקע (10% מהדיבור)" else "3 · מוזיקת רקע")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill("בלי מוזיקה", music == null) { stopPreview(); music = null }
                     MusicCategory.entries.forEach { cat -> Pill(cat.label, category == cat && music != null) { category = cat; music = MusicLibrary.tracks.first { it.category == cat } } }
@@ -231,19 +269,27 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
                 }
 
                 // ---------------- hook + CTA
-                Section("4 · הוק וקריאה לפעולה")
-                AppTextField(hook, { hook = it }, Modifier.fillMaxWidth(), label = "הוק (רק אם תכתבו, ריק = בלי הוק)", singleLine = true)
-                Spacer(Modifier.height(6.dp))
-                AppTextField(cta, { cta = it }, Modifier.fillMaxWidth(), label = "קריאה לפעולה (3 שניות אחרונות, עם אייקון קישור)", singleLine = true)
+                Section(if (mode == 1) "5 · הוק (רק אם תכתבו)" else "4 · הוק וקריאה לפעולה")
+                AppTextField(hook, { hook = it }, Modifier.fillMaxWidth(), label = "הוק (ריק = בלי הוק)", singleLine = true)
+                if (mode == 0) {
+                    Spacer(Modifier.height(6.dp))
+                    AppTextField(cta, { cta = it }, Modifier.fillMaxWidth(), label = "קריאה לפעולה (3 שניות אחרונות, עם אייקון קישור)", singleLine = true)
+                }
 
                 Section("מה ה-AI עושה כדי שהמודעה תמיר")
-                listOf(
+                (if (mode == 1) listOf(
+                    "הדיבור מתחיל מהשנייה הראשונה, בלי פתיח ובלי הוק שלא כתבתם",
+                    "שתיקות, \"אממ\", גמגומים ומשפטים שהתחילו מחדש נחתכים לקצב רציף",
+                    "זום קפיצה בין רחב לקרוב בנקודות החיתוך, כמו ברפרנסים",
+                    "B-Roll מעל הדיבור, אף פעם לא ב-2 השניות הראשונות",
+                    "כתוביות לכל מילה עם מילת מפתח מודגשת, מוזיקה על 10%",
+                ) else listOf(
                     "אין הוק אוטומטי: רק אם כתבתם אחד הוא מוצג ב-2.5 השניות הראשונות",
                     "כתוביות לכל מילה באמצע המסך, 2–3 מילים בכל פעם, עם הדגשת המילה המדוברת",
                     "וויסאובר בלי שתיקות, קול מקורי מושתק, מוזיקת רקע על 10% מעוצמת הדיבור",
                     "קריאה לפעולה עם אייקון קישור בסוף, בתוך האזור הבטוח",
                     "הסרטון מתקצר לאורך הוויסאובר, והסוף נעלם בהדרגה",
-                ).forEach { CheckRow(true, it) }
+                )).forEach { CheckRow(true, it) }
 
                 Spacer(Modifier.height(16.dp))
                 Button(
@@ -252,7 +298,9 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
                         scope.launch {
                             stage = "מתחיל…" to 0f
                             try {
-                                c.buildAiAd(AdOptions(voice, tighten, mute, preset, music, musicVol, hook, cta, trimVideo)) { s, f -> stage = s to f }
+                                if (mode == 1) c.buildUgc(UgcOptions(bRolls.toList(), preset, cutSilence, cutFillers = cutFillers, cutRetakes = cutRetakes, punchIn = punchIn,
+                                    music = music, musicVolume = musicVol, hook = hook, prompt = prompt)) { s, f -> stage = s to f }
+                                else c.buildAiAd(AdOptions(voice, tighten, mute, preset, music, musicVol, hook, cta, trimVideo)) { s, f -> stage = s to f }
                                 done = true
                             } catch (e: Throwable) {
                                 stage = null; error = "יצירת המודעה נכשלה: ${e.message ?: e::class.simpleName}"
@@ -319,6 +367,9 @@ private fun PresetCard(pr: CaptionPreset, selected: Boolean, onClick: () -> Unit
         CaptionPreset.KARAOKE -> { { Row { Text("ככה ", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black, style = TextStyle(shadow = shadow)); Text("עושים", color = Color(0xFFFFD400), fontSize = 13.sp, fontWeight = FontWeight.Black, style = TextStyle(shadow = shadow)) } } }
         CaptionPreset.MINIMAL -> { { Text("ככה עושים את זה", color = Color.White, fontSize = 10.sp, style = TextStyle(shadow = shadow)) } }
         CaptionPreset.PUNCHY -> { { Text("ככה עושים!", Modifier.padding(2.dp), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, style = TextStyle(shadow = Shadow(Color.Black, androidx.compose.ui.geometry.Offset(2f, 2f), 2f))) } }
+        CaptionPreset.UGC_TALK -> { { Column(horizontalAlignment = Alignment.CenterHorizontally) { Row { Text("קריאטין ", color = Color(0xFFFF6FCF), fontSize = 10.sp, fontWeight = FontWeight.Bold, style = TextStyle(shadow = shadow)); Text("זה לא רק", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, style = TextStyle(shadow = shadow)) }; Text("לגברים", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, style = TextStyle(shadow = shadow)) } } }
+        CaptionPreset.UGC_ENERGY -> { { Row(verticalAlignment = Alignment.Bottom) { Text("אל תהיו ", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black, style = TextStyle(shadow = Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 0f), 6f))); Text("טיפשים", color = Color(0xFFFF3B30), fontSize = 16.sp, fontWeight = FontWeight.Black, style = TextStyle(shadow = Shadow(Color.Black, androidx.compose.ui.geometry.Offset(0f, 0f), 6f))) } } }
+        CaptionPreset.UGC_UNBOX -> { { Text("אנרגיה", color = Color(0xFFFFC21A), fontSize = 22.sp, fontWeight = FontWeight.Black, style = TextStyle(shadow = Shadow(Color.Black, androidx.compose.ui.geometry.Offset(1f, 2f), 4f))) } }
         CaptionPreset.HEADLINE -> { { Text("בעל\nעסק?", color = Color.White, fontSize = 22.sp, lineHeight = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center, style = TextStyle(shadow = shadow)) } }
     }
     Column(Modifier.width(96.dp).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {

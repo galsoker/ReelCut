@@ -73,15 +73,15 @@ object ExportEffects {
         return buildList {
             if (capFps30 && project.frameRate > 31f) add(FrameDropEffect.createDefaultFrameDropEffect(30f))
             addAll(colorEffects(project.filters))
-            if (project.motion.slowZoom) {
+            if (ExportMath.anyZoom(project)) {
+                // slow zoom and per-clip punch-ins (scale about the centre, edges cropped)
                 add(MatrixTransformation { pts ->
-                    val p = (clock.outputMs(pts).toFloat() / total).coerceIn(0f, 1f)
-                    val s = 1f + 0.08f * p
+                    val s = ExportMath.zoom(project, clock.outputMs(pts), total)
                     Matrix().apply { setScale(s, s) }
                 })
             }
             add(Presentation.createForWidthAndHeight(outW, outH, Presentation.LAYOUT_SCALE_TO_FIT))
-            val hasOverlay = (project.captionsEnabled && project.captions.isNotEmpty()) || project.textLayers.isNotEmpty()
+            val hasOverlay = (project.captionsEnabled && project.captions.isNotEmpty()) || project.textLayers.isNotEmpty() || project.bRolls.isNotEmpty()
             if (hasOverlay) {
                 add(OverlayEffect(ImmutableList.of<TextureOverlay>(ExportOverlay(FrameRenderer(project, outW, outH), clock))))
             }

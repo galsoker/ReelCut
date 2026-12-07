@@ -52,6 +52,11 @@ interface MediaIO {
     /** Saves one frame as JPEG (draft card picture). */
     fun writeThumbnail(video: File, atMs: Long, out: File)
     fun loadImage(file: File): ImageBitmap?
+    /**
+     * Writes frames of [file] from 0 to [maxMs] at [fps] as JPEG (f_00000.jpg …) into [outDir],
+     * scaled so the short side is [shortSide]. Returns the number of frames written.
+     */
+    fun extractFrames(file: File, maxMs: Long, fps: Float, shortSide: Int, outDir: File, onProgress: (Float) -> Unit = {}): Int
 }
 
 /** Plays the edited video (clips in order) plus the background track (voiceover + music). */

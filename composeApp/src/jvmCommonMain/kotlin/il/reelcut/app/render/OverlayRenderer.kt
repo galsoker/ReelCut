@@ -103,6 +103,7 @@ class OverlayRenderer {
         selectedCaption: Boolean = false,
     ) {
         layerBounds.clear(); captionBounds = null; captionHit = null
+        if (project.bRolls.isNotEmpty()) BRollFrames.draw(scope, project, outputMs)   // cutaway under the text
         if (project.captionsEnabled) activeCaption(project, sourceMs)?.let {
             drawCaption(scope, measurer, project.styleOf(it), it, sourceMs, selectedCaption)
         }
@@ -116,6 +117,7 @@ class OverlayRenderer {
     /** Changes only when the picture changes; the exporter re-uses the previous frame's overlay otherwise. */
     fun stateKey(project: Project, outputMs: Long, sourceMs: Long): String {
         val sb = StringBuilder()
+        BRollFrames.active(project, outputMs)?.let { (b, i) -> sb.append('#').append(b.id).append(i) }
         if (project.captionsEnabled) activeCaption(project, sourceMs)?.let { c ->
             val st = project.styleOf(c)
             sb.append(c.id).append(':').append(c.words.indexOfLast { sourceMs >= it.startMs })
@@ -157,6 +159,19 @@ class OverlayRenderer {
 
     private fun chunkStart(line: CaptionLine, st: CaptionStyle, sourceMs: Long): Long = shownText(line, st, sourceMs).startMs
 
+    /** The key word of what is on screen: the longest word that is not a common short word. */
+    private fun keywordRange(shown: Shown): IntRange? {
+        if (shown.words.isEmpty()) return null
+        var best = -1; var score = 0
+        shown.words.forEachIndexed { i, w ->
+            val core = w.filter { it.isLetterOrDigit() }
+            if (core.isEmpty() || core in STOP_WORDS) return@forEachIndexed
+            val sc = core.length * 10 + (if (core.any { it.isDigit() }) 15 else 0) + i
+            if (core.length >= 3 && sc > score) { score = sc; best = i }
+        }
+        return if (best < 0) null else rangeOf(shown.words, shown.text, best)
+    }
+
     private fun rangeOf(words: List<String>, text: String, idx: Int): IntRange? {
         var from = 0
         for (i in words.indices) {
@@ -183,19 +198,20 @@ class OverlayRenderer {
         val sizePx = st.sizeFraction * h
         val textColor = Color(st.textColor).copy(alpha = st.textOpacity)
         val highlight = Color(st.highlightColor)
-        val hlRange = if (st.highlightActiveWord) shown.activeRange else null
+        val hlRange = if (st.highlightKeyword) keywordRange(shown) else if (st.highlightActiveWord) shown.activeRange else null
+        val hlScale = if (st.highlightKeyword) st.keywordScale else 1.18f
 
         val fill = buildAnnotatedString {
             append(shown.text)
             if (hlRange != null) when (st.highlightMode) {
                 HighlightMode.COLOR -> addStyle(SpanStyle(color = highlight), hlRange.first, hlRange.last + 1)
-                HighlightMode.SCALE -> addStyle(SpanStyle(color = highlight, fontSize = 1.18.em), hlRange.first, hlRange.last + 1)
+                HighlightMode.SCALE -> addStyle(SpanStyle(color = highlight, fontSize = hlScale.em), hlRange.first, hlRange.last + 1)
                 HighlightMode.BOX -> {}
             }
         }
         val strokeText = buildAnnotatedString {
             append(shown.text)
-            if (hlRange != null && st.highlightMode == HighlightMode.SCALE) addStyle(SpanStyle(fontSize = 1.18.em), hlRange.first, hlRange.last + 1)
+            if (hlRange != null && st.highlightMode == HighlightMode.SCALE) addStyle(SpanStyle(fontSize = hlScale.em), hlRange.first, hlRange.last + 1)
         }
         val shadow = when {
             st.shadow <= 0.01f -> null
@@ -369,3 +385,10 @@ class OverlayRenderer {
     private fun easeIn(t: Float) = t * t * t
     private fun backOut(t: Float): Float { val c1 = 1.70158f; val c3 = c1 + 1; val x = t - 1; return 1 + c3 * x * x * x + c1 * x * x }
 }
+
+private val STOP_WORDS = setOf(
+    "אני", "את", "אתה", "אתם", "אתן", "של", "שלי", "שלך", "שלנו", "שלכם", "זה", "זאת", "הזה", "הזאת", "על", "עם", "לא", "כן",
+    "גם", "הוא", "היא", "הם", "הן", "אנחנו", "אז", "כי", "מה", "יש", "אין", "כל", "לכם", "לכן", "לי", "לך", "לו", "לה", "אם", "או",
+    "רק", "עוד", "כמו", "מאוד", "ממש", "פשוט", "בעצם", "כאילו", "אבל", "וגם", "אותו", "אותה", "אותם", "היה", "היתה", "להיות", "שזה",
+    "the", "and", "you", "for", "with", "this", "that",
+)

@@ -46,6 +46,28 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
             } finally { r.release() }
         }
         override fun loadImage(file: File): ImageBitmap? = BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+        override fun extractFrames(file: File, maxMs: Long, fps: Float, shortSide: Int, outDir: File, onProgress: (Float) -> Unit): Int {
+            outDir.mkdirs()
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(file.absolutePath)
+                val dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val end = minOf(dur, maxMs)
+                val n = (end * fps / 1000f).toInt().coerceAtLeast(1)
+                var written = 0
+                for (i in 0 until n) {
+                    val us = (i * 1_000_000L / fps).toLong()
+                    val frame = r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST) ?: continue
+                    val scale = shortSide.toFloat() / minOf(frame.width, frame.height)
+                    val bmp = if (scale < 1f) Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt(), (frame.height * scale).toInt(), true) else frame
+                    FileOutputStream(java.io.File(outDir, "f_%05d.jpg".format(written))).use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                    if (bmp !== frame) bmp.recycle(); frame.recycle()
+                    written++
+                    onProgress((i + 1f) / n)
+                }
+                return written
+            } finally { r.release() }
+        }
     }
 
     override val exporter = object : Exporter {

@@ -21,7 +21,7 @@ class FrameRenderer(private val project: Project, val width: Int, val height: In
     private var lastKey: String? = null
     private var last: ImageBitmap? = null
 
-    val hasContent: Boolean = (project.captionsEnabled && project.captions.isNotEmpty()) || project.textLayers.isNotEmpty()
+    val hasContent: Boolean = (project.captionsEnabled && project.captions.isNotEmpty()) || project.textLayers.isNotEmpty() || project.bRolls.isNotEmpty()
 
     /** @return the overlay and whether it is a new picture since the previous call. */
     fun render(outputMs: Long): Pair<ImageBitmap, Boolean> {

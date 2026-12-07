@@ -33,6 +33,8 @@ data class Project(
     val music: MusicTrack? = null,
     /** More music clips on the timeline (each with its own position and length). */
     val extraMusic: List<MusicTrack> = emptyList(),
+    /** B-roll cutaways over the main video. */
+    val bRolls: List<BRoll> = emptyList(),
     val originalVolume: Float = 1f,
     val duckingEnabled: Boolean = true,
     /** Original-audio gain while the voiceover speaks (0..1). */
@@ -54,9 +56,25 @@ data class Segment(
     val id: String = UUID.randomUUID().toString(),
     val sourceStartMs: Long,
     val sourceEndMs: Long,
+    /** Framing of this clip: 1 = as shot, 1.15 = punch-in (UGC jump-cut look). */
+    val zoom: Float = 1f,
 ) {
     val durationMs: Long get() = (sourceEndMs - sourceStartMs).coerceAtLeast(0)
 }
+
+/** A B-roll cutaway: full-frame clip shown over the talking head while its sound continues. */
+@Serializable
+data class BRoll(
+    val id: String = UUID.randomUUID().toString(),
+    val label: String,
+    /** Folder (inside the project) with the clip's frames as JPEG: f_00000.jpg … */
+    val framesDir: String,
+    val frameCount: Int,
+    val fps: Float,
+    /** Position on the timeline (output time). */
+    val startMs: Long,
+    val durationMs: Long,
+)
 
 // ------------------------------------------------------------------ captions
 
@@ -100,6 +118,12 @@ enum class CaptionPreset(val label: String) {
     PUNCHY("קצבי / קומי"),
     /** Headline words: huge heavy words in the middle of the frame, 1–2 at a time, soft drop shadow. */
     HEADLINE("מילים גדולות באמצע"),
+    /** UGC "talk" (reference A): whole sentence above the head, thin white, key word in pink. */
+    UGC_TALK("UGC שיחה (למעלה)"),
+    /** UGC "energy" (reference B): 1–3 heavy words mid-low, black outline, key word bigger in red. */
+    UGC_ENERGY("UGC אנרגיה"),
+    /** UGC "unboxing" (reference C): 2–3 words mid-low, key word huge in yellow. */
+    UGC_UNBOX("UGC פתיחת מוצר"),
 }
 
 @Serializable
@@ -144,6 +168,9 @@ data class CaptionStyle(
     val wordsPerChunk: Int = 0,
     /** Soft offset drop shadow (HEADLINE look) instead of a tight glow. */
     val dropShadow: Boolean = false,
+    /** Emphasise the key word of each caption (not the spoken one): colour + [keywordScale]. UGC presets. */
+    val highlightKeyword: Boolean = false,
+    val keywordScale: Float = 1.18f,
 ) {
     companion object {
         /** Safe area for captions inside TikTok/Reels UI (normalized). */
@@ -179,6 +206,21 @@ data class CaptionStyle(
                 preset = p, fontId = "heebo_900", sizeFraction = 0.078f, strokeWidth = 0f, shadow = 0.9f,
                 dropShadow = true, anchor = CaptionAnchor.MIDDLE, highlightActiveWord = false,
                 wordsPerChunk = 2, popIn = true,
+            )
+            CaptionPreset.UGC_TALK -> CaptionStyle(
+                preset = p, fontId = "heebo_700", sizeFraction = 0.034f, strokeWidth = 0f, shadow = 0.7f,
+                anchor = CaptionAnchor.TOP, highlightActiveWord = false, highlightKeyword = true,
+                highlightColor = 0xFFFF6FCF.toInt(), highlightMode = HighlightMode.COLOR, keywordScale = 1f,
+            )
+            CaptionPreset.UGC_ENERGY -> CaptionStyle(
+                preset = p, fontId = "heebo_900", sizeFraction = 0.05f, strokeWidth = 0.18f, shadow = 0.9f,
+                anchor = CaptionAnchor.BOTTOM, wordsPerChunk = 3, popIn = true, highlightActiveWord = false,
+                highlightKeyword = true, highlightColor = 0xFFFF3B30.toInt(), highlightMode = HighlightMode.SCALE, keywordScale = 1.35f,
+            )
+            CaptionPreset.UGC_UNBOX -> CaptionStyle(
+                preset = p, fontId = "heebo_900", sizeFraction = 0.046f, strokeWidth = 0.16f, shadow = 0.9f,
+                anchor = CaptionAnchor.BOTTOM, wordsPerChunk = 3, popIn = true, highlightActiveWord = false,
+                highlightKeyword = true, highlightColor = 0xFFFFC21A.toInt(), highlightMode = HighlightMode.SCALE, keywordScale = 1.6f,
             )
         }
     }

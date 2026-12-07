@@ -98,4 +98,35 @@ object JavaCvMedia : MediaIO {
     }
 
     override fun loadImage(file: File): ImageBitmap? = runCatching { ImageIO.read(file)?.toComposeImageBitmap() }.getOrNull()
+
+    override fun extractFrames(file: File, maxMs: Long, fps: Float, shortSide: Int, outDir: File, onProgress: (Float) -> Unit): Int {
+        outDir.mkdirs()
+        val g = FFmpegFrameGrabber(file)
+        try {
+            g.start()
+            val rot = rotationOf(g)
+            val conv = Java2DFrameConverter()
+            val end = minOf(g.lengthInTime / 1000, maxMs)
+            val n = (end * fps / 1000f).toInt().coerceAtLeast(1)
+            var written = 0
+            var nextMs = 0.0
+            while (written < n) {
+                val frame = g.grabImage() ?: break
+                val tMs = g.timestamp / 1000.0
+                if (tMs + 1 < nextMs) continue
+                val img = conv.convert(frame) ?: continue
+                val swap = rot % 180 != 0
+                val srcW = if (swap) img.height else img.width
+                val srcH = if (swap) img.width else img.height
+                val scale = minOf(1f, shortSide.toFloat() / minOf(srcW, srcH))
+                val out = ImageOps.fit(img, rot, (srcW * scale).roundToInt().coerceAtLeast(2), (srcH * scale).roundToInt().coerceAtLeast(2), type = BufferedImage.TYPE_INT_RGB)
+                while (nextMs <= tMs + 1 && written < n) {   // repeat a frame if the source fps is lower
+                    ImageIO.write(out, "jpg", File(outDir, "f_%05d.jpg".format(written)))
+                    written++; nextMs += 1000.0 / fps
+                }
+                onProgress(written.toFloat() / n)
+            }
+            return written
+        } finally { runCatching { g.stop(); g.release() } }
+    }
 }
