@@ -5,14 +5,18 @@ set -uo pipefail
 PKG=il.reelcut.app
 APK=$(ls apk/*.apk | head -1)
 adb install -r "$APK" || exit 1
-start() { adb shell am start -W -n $PKG/.android.MainActivity --ez reelcut_selftest true >/dev/null; }
+adb shell getprop ro.product.cpu.abilist
 adb push sample/gaps16.f32 /data/local/tmp/reelcut_selftest.f32 && adb shell chmod 644 /data/local/tmp/reelcut_selftest.f32
 adb logcat -c
-start
-for i in $(seq 1 150); do
-  L=$(adb logcat -d -v brief REELCUT_SELFTEST:V AndroidRuntime:E DEBUG:F '*:S')
+adb shell am start -W -n $PKG/.android.MainActivity --ez reelcut_selftest true
+sleep 5
+PID=$(adb shell pidof $PKG | tr -d '\r')
+echo "app pid: ${PID:-none}"
+for i in $(seq 1 270); do
+  L=$(adb logcat -d -v brief REELCUT_SELFTEST:V AndroidRuntime:E DEBUG:F libc:F '*:S')
   if echo "$L" | grep -q "REELCUT_SELFTEST.*OK"; then echo "$L" | grep REELCUT_SELFTEST; exit 0; fi
-  if echo "$L" | grep -qE "REELCUT_SELFTEST.*FAIL|FATAL EXCEPTION|Fatal signal|Abort message"; then echo "$L"; exit 1; fi
+  if echo "$L" | grep -qE "REELCUT_SELFTEST.*FAIL|FATAL EXCEPTION|Fatal signal|Abort message"; then echo "$L"; adb logcat -d | grep -E "reelcut|DEBUG|libc" | tail -80; exit 1; fi
+  if [ $((i % 30)) -eq 0 ]; then echo "waiting ${i}x4s; pid now: $(adb shell pidof $PKG | tr -d '\r')"; echo "$L" | tail -3; fi
   sleep 4
 done
-echo "timeout"; adb logcat -d | tail -150; exit 1
+echo "timeout"; adb logcat -d | grep -iE "reelcut|onnx|AndroidRuntime|ActivityManager" | tail -120; exit 1

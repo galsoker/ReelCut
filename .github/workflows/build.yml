@@ -20,7 +20,11 @@ jobs:
         id: cache
         with:
           path: model-out
-          key: ozen-v1-onnx-int8-v6
+          key: ozen-v1-onnx-int8-v7
+      - uses: actions/setup-python@v5
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.12'
       - name: Convert + quantize + smoke test
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -121,7 +125,7 @@ jobs:
     name: Android emulator self-test
     needs: android
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM

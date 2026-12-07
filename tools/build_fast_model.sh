@@ -9,7 +9,7 @@ mkdir -p "$OUT" work && cd work
 
 python3 -m pip install --quiet --upgrade pip
 python3 -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
-python3 -m pip install --quiet "transformers>=4.44" safetensors huggingface_hub numpy onnx onnxruntime
+python3 -m pip install --quiet "transformers>=4.44" safetensors huggingface_hub numpy onnx "onnxruntime==1.32.0"  # same version as the app: quantization + checks reproducible
 
 python3 - "$OUT" <<'PY'
 import sys, os, json, shutil
