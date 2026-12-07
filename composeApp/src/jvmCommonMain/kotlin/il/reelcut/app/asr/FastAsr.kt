@@ -77,7 +77,7 @@ class FastTranscriber(private val engine: FastAsrEngine) {
             val (ids, starts) = engine.decodeAligned(mel.compute(pcm.copyOfRange(a, b)), maxTok, (b - a) / FRAME)
             val text = engine.tokenizer.decode(ids).replace(Regex("\\s+"), " ").trim()
             if (text.isNotEmpty()) {
-                val timed = if (starts != null && starts.size == ids.size + 1) alignedWords(ids, starts, a / FRAME, c) else null
+                val timed = if (starts != null && starts.size == ids.size + 1) alignedWords(ids, starts, a / FRAME, c, voiced) else null
                 if (timed != null) alignedChunks++
                 words.addAll(timed ?: placeWords(text, voiced, c))
             }
@@ -87,7 +87,7 @@ class FastTranscriber(private val engine: FastAsrEngine) {
     }
 
     /** Groups tokens into words (a token starting with a space opens a word) and reads their DTW times. */
-    private fun alignedWords(ids: List<Int>, starts: IntArray, offsetFrame: Int, c: Chunk): List<CaptionWord>? {
+    private fun alignedWords(ids: List<Int>, starts: IntArray, offsetFrame: Int, c: Chunk, voiced: BooleanArray): List<CaptionWord>? {
         val groups = ArrayList<IntRange>()
         var from = 0
         for (k in ids.indices) {
@@ -99,9 +99,16 @@ class FastTranscriber(private val engine: FastAsrEngine) {
         for (g in groups) {
             val text = engine.tokenizer.decode(ids.subList(g.first, g.last + 1)).trim()
             if (text.isEmpty()) continue
-            val s = (offsetFrame + starts[g.first]).coerceIn(c.startFrame - 8, c.endFrame + 8)
-            val e = (offsetFrame + starts[g.last + 1]).coerceAtLeast(s + 3)
-            out.add(CaptionWord(text, s.coerceAtLeast(0) * 20L, e * 20L))
+            var s = (offsetFrame + starts[g.first]).coerceIn(max(0, c.startFrame - 8), c.endFrame + 8)
+            var e = (offsetFrame + starts[g.last + 1]).coerceAtLeast(s + 3)
+            // A word never spans a pause: start on speech, stop at the first silence ≥ 300 ms inside it.
+            val hi = min(e, voiced.size)
+            var k = s
+            while (k < hi && !voiced[k]) k++
+            if (k < hi && k - s >= 5) s = k
+            var run = 0; k = s
+            while (k < hi) { if (voiced[k]) run = 0 else if (++run >= 15) { e = k - run + 1; break }; k++ }
+            out.add(CaptionWord(text, s * 20L, e.coerceAtLeast(s + 3) * 20L))
         }
         // A collapsed path (all words on one frame) means the attention was not usable: fall back.
         if (out.size >= 3 && out.map { it.startMs }.distinct().size < out.size / 2) return null

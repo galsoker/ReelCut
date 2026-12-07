@@ -18,14 +18,18 @@ import java.nio.ByteOrder
  */
 object SelfTest {
     fun run(context: Context) {
-        val f = File(context.getExternalFilesDir(null), "selftest.f32")
-        if (!f.exists()) { Log.i("REELCUT_SELFTEST", "NO_FILE ${f.path}"); return }
+        val f = listOf(File("/data/local/tmp/reelcut_selftest.f32"), File(context.getExternalFilesDir(null), "selftest.f32"))
+            .firstOrNull { runCatching { it.canRead() && it.length() > 0 }.getOrDefault(false) }
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 val t0 = System.currentTimeMillis()
                 val dir = Platform.services.fastModelDir() ?: error("no built-in model")
-                val b = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
-                val pcm = FloatArray(b.remaining() / 4) { b.float }
+                // Without a sample (not readable on this device), a short synthetic tone still loads and runs every model.
+                val pcm = if (f != null) {
+                    val b = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+                    FloatArray(b.remaining() / 4) { b.float }
+                } else FloatArray(16000 * 3) { i -> (0.3 * kotlin.math.sin(i * 2 * Math.PI * 220 / 16000) * (if ((i / 4000) % 2 == 0) 1 else 0)).toFloat() }
+                Log.i("REELCUT_SELFTEST", "input=${f?.path ?: "synthetic"}")
                 val engine = Platform.services.createFastEngine(dir, 2)
                 val ft = FastTranscriber(engine)
                 val words = ft.transcribe(pcm) {}

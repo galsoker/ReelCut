@@ -6,8 +6,7 @@ PKG=il.reelcut.app
 APK=$(ls apk/*.apk | head -1)
 adb install -r "$APK" || exit 1
 start() { adb shell am start -W -n $PKG/.android.MainActivity --ez reelcut_selftest true >/dev/null; }
-start; sleep 8; adb shell am force-stop $PKG     # first start creates the app's external files folder
-adb push sample/gaps16.f32 /sdcard/Android/data/$PKG/files/selftest.f32 || exit 1
+adb push sample/gaps16.f32 /data/local/tmp/reelcut_selftest.f32 && adb shell chmod 644 /data/local/tmp/reelcut_selftest.f32
 adb logcat -c
 start
 for i in $(seq 1 150); do
