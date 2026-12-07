@@ -39,10 +39,35 @@ object AndroidPlatformUi : PlatformUi {
     override fun rememberFilePicker(mimeTypes: List<String>, onPicked: (File?) -> Unit): () -> Unit {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val handle: (Uri?) -> Unit = { uri ->
             if (uri == null) onPicked(null) else scope.launch { onPicked(withContext(Dispatchers.IO) { copyToCache(context, uri) }) }
         }
-        return remember(launcher) { { launcher.launch(mimeTypes.toTypedArray()) } }
+        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { handle(it) }
+        // Videos and pictures open the phone's own gallery app (Samsung Gallery, Google Photos…), like other video editors.
+        val gallery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            handle(if (r.resultCode == android.app.Activity.RESULT_OK) r.data?.data else null)
+        }
+        val visual = mimeTypes.all { it.startsWith("video/") || it.startsWith("image/") }
+        return remember(launcher, gallery) {
+            {
+                val galleryIntent = if (!visual) null else {
+                    val videos = mimeTypes.all { it.startsWith("video/") }
+                    val images = mimeTypes.all { it.startsWith("image/") }
+                    val store = when {
+                        videos -> android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                        images -> android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                        else -> android.provider.MediaStore.Files.getContentUri("external")
+                    }
+                    android.content.Intent(android.content.Intent.ACTION_PICK, store).apply {
+                        type = if (videos) "video/*" else if (images) "image/*" else "*/*"
+                        if (!videos && !images) putExtra(android.content.Intent.EXTRA_MIME_TYPES, mimeTypes.toTypedArray())
+                    }
+                }
+                // No resolveActivity(): on Android 11+ it needs <queries>; just try the gallery and fall back to Files.
+                val opened = galleryIntent != null && runCatching { gallery.launch(galleryIntent) }.isSuccess
+                if (!opened) launcher.launch(mimeTypes.toTypedArray())
+            }
+        }
     }
 
     private fun copyToCache(context: Context, uri: Uri): File? = runCatching {
