@@ -4,7 +4,7 @@ import il.reelcut.app.asr.FastTranscriber
 import il.reelcut.app.audio.AudioMixer
 import il.reelcut.app.audio.SilenceRemover
 import il.reelcut.app.audio.VoiceLibrary
-import il.reelcut.app.audio.WavIO
+import il.reelcut.app.media.WavIO
 import il.reelcut.app.model.AnimIn
 import il.reelcut.app.model.AnimOut
 import il.reelcut.app.model.CaptionPreset

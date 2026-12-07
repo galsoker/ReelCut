@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the Hebrew evaluation set for CI.
+"""Builds the Hebrew evaluation set for CI (word times: Edge boundaries refined on the clean signal).
 
 1. Neural TTS (Microsoft Edge voices he-IL-AvriNeural / he-IL-HilaNeural via edge-tts) with the engine's own
    word-boundary times as ground truth: male, female, fast, slow, English inside Hebrew, numbers, repeated words,
@@ -34,7 +34,24 @@ async def tts(text, voice, rate="+0%"):
         elif ch["type"] == "WordBoundary":
             s = ch["offset"] / 10_000; e = (ch["offset"] + ch["duration"]) / 10_000
             words.append([ch["text"], int(s), int(e)])
-    return to_pcm(bytes(audio)), words
+    pcm = to_pcm(bytes(audio))
+    return pcm, refine(pcm, words)
+
+def refine(pcm, words):
+    """Edge's word boundaries tile (a word "starts" where the pause before it starts).
+    On the clean synthetic signal, silence is near-digital, so move each start to the first 5 ms window with sound
+    and each end to the last one (threshold -50 dBFS) inside the word's own span."""
+    win = SR // 200
+    n = len(pcm) // win
+    db = 20 * np.log10(np.sqrt(np.mean(pcm[: n * win].reshape(n, win) ** 2, axis=1)) + 1e-9)
+    loud = db > -50
+    out = []
+    for w, s, e in words:
+        a, b = int(s / 5), min(int(e / 5), n)
+        idx = np.nonzero(loud[a:b])[0]
+        if len(idx): out.append([w, (a + idx[0]) * 5, (a + idx[-1] + 1) * 5])
+        else: out.append([w, s, e])
+    return out
 
 def save(name, cat, pcm, ref, words=None):
     path = os.path.join(OUT, name + ".f32")

@@ -36,7 +36,7 @@ fun main(args: Array<String>) {
     val reportFile = File(args.getOrNull(3) ?: "asr-report.md")
     println("EVAL: ${manifest.size} samples, turbo=${turbo?.name ?: "none"}")
 
-    class Dev(val start: MutableList<Long> = ArrayList(), val end: MutableList<Long> = ArrayList())
+    class Dev(val start: MutableList<Long> = ArrayList(), val end: MutableList<Long> = ArrayList(), val signed: MutableList<Long> = ArrayList())
     val devs = linkedMapOf("Ozen (זמני פענוח)" to Dev(), "Turbo (DTW של whisper.cpp)" to Dev(), "סופי (מנועים + יישור כפוי)" to Dev(), "יישור כפוי על הטקסט הנכון" to Dev())
     val werSum = linkedMapOf("Ozen" to 0.0, "Turbo" to 0.0, "משולב" to 0.0)
     val refWords = linkedMapOf("Ozen" to 0, "Turbo" to 0, "משולב" to 0)
@@ -46,7 +46,7 @@ fun main(args: Array<String>) {
 
     fun timing(dev: Dev, hyp: List<CaptionWord>, ref: List<Triple<String, Long, Long>>) {
         for (op in WordMerge.align(ref.map { it.first }, hyp.map { it.text })) if (op is WordMerge.Same) {
-            dev.start.add(abs(hyp[op.b].startMs - ref[op.a].second)); dev.end.add(abs(hyp[op.b].endMs - ref[op.a].third))
+            dev.start.add(abs(hyp[op.b].startMs - ref[op.a].second)); dev.end.add(abs(hyp[op.b].endMs - ref[op.a].third)); dev.signed.add(hyp[op.b].startMs - ref[op.a].second)
         }
     }
 
@@ -118,9 +118,9 @@ fun main(args: Array<String>) {
     md.appendLine("| מנוע | WER |").appendLine("|---|---|")
     for ((k, v) in werSum) if (refWords[k]!! > 0) md.appendLine("| $k | ${pct(v / refWords[k]!!)} |")
     md.appendLine().appendLine("## דיוק זמנים (רק בקטעים עם זמני אמת)").appendLine()
-    md.appendLine("| שיטה | מילים | סטייה חציונית בהתחלה | בסוף | התחלה עד 50ms | עד 100ms | עד 200ms |").appendLine("|---|---|---|---|---|---|---|")
+    md.appendLine("| שיטה | מילים | סטייה חציונית בהתחלה | בסוף | הטיה ממוצעת | התחלה עד 50ms | עד 100ms | עד 200ms |").appendLine("|---|---|---|---|---|---|---|---|")
     for ((k, d) in devs) if (d.start.isNotEmpty()) {
-        md.appendLine("| $k | ${d.start.size} | ${median(d.start)}ms | ${median(d.end)}ms | ${within(d.start, 50)} | ${within(d.start, 100)} | ${within(d.start, 200)} |")
+        md.appendLine("| $k | ${d.start.size} | ${median(d.start)}ms | ${median(d.end)}ms | ${d.signed.average().toLong()}ms | ${within(d.start, 50)} | ${within(d.start, 100)} | ${within(d.start, 200)} |")
     }
     md.appendLine().appendLine("## זמן עיבוד (מעבד של שרת CI, 4 ליבות)").appendLine()
     md.appendLine("- Ozen: ${timeOzen} ms (פי ${"%.0f".format(audioSec * 1000 / timeOzen.coerceAtLeast(1))} ממהירות השמע)")
