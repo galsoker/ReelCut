@@ -20,6 +20,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +55,7 @@ import il.reelcut.app.model.CaptionStyle
 import il.reelcut.app.model.Project
 import il.reelcut.app.platform.LocalPlatformUi
 import il.reelcut.app.render.OverlayRenderer
+import il.reelcut.app.ui.theme.Accent
 
 /**
  * Live preview: platform video surface + the shared overlay renderer on top (exactly what export draws).
@@ -56,6 +71,8 @@ fun VideoPreview(c: EditorController, project: Project, position: Long) {
     val record by c.record.collectAsState()
     val currentProject by rememberUpdatedState(project)
     val currentSelected by rememberUpdatedState(selectedId)
+    var editWord by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val lastCaptionTap = remember { mutableLongStateOf(0L) }
     val ratio = project.videoWidth.toFloat() / project.videoHeight.coerceAtLeast(1)
     val zoom = ExportMath.zoom(project, position)
     val fade = ExportMath.fadeFactor(project, position)
@@ -103,7 +120,14 @@ fun VideoPreview(c: EditorController, project: Project, position: Long) {
                     }
                     if (!moved) when {
                         hitLayer != null -> c.tab.value = EditorTab.TEXT
-                        hitCaption -> c.tab.value = EditorTab.CAPTIONS
+                        hitCaption -> {
+                            c.tab.value = EditorTab.CAPTIONS
+                            val now = down.uptimeMillis
+                            if (now - lastCaptionTap.longValue < viewConfiguration.doubleTapTimeoutMillis) {
+                                renderer.wordAt(down.position)?.let { c.player.pause(); editWord = it }
+                                lastCaptionTap.longValue = 0L
+                            } else lastCaptionTap.longValue = now
+                        }
                         else -> c.selectedLayerId.value = null
                     }
                 }
@@ -122,4 +146,40 @@ fun VideoPreview(c: EditorController, project: Project, position: Long) {
             else -> {}
         }
     }
+    editWord?.let { (lineId, idx) ->
+        val line = project.captions.firstOrNull { it.id == lineId }
+        if (line == null) editWord = null else WordEditDialog(c, line, idx) { editWord = null }
+    }
+}
+
+/** Double tap on a caption word: fix it by hand (optionally every place the same word appears). */
+@Composable
+private fun WordEditDialog(c: EditorController, line: il.reelcut.app.model.CaptionLine, index: Int, onClose: () -> Unit) {
+    val original = if (index in line.words.indices) line.words[index].text else line.text
+    var text by remember(line.id, index) { mutableStateOf(original) }
+    var everywhere by remember { mutableStateOf(false) }
+    val repeats = if (index < 0) 0 else c.project.value?.captions?.sumOf { l -> l.words.count { it.text == original } }?.minus(1) ?: 0
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (index < 0) "תיקון הכתובית" else "תיקון מילה") },
+        text = {
+            Column {
+                if (index >= 0) Text(buildAnnotatedString {
+                    line.words.forEachIndexed { k, w ->
+                        if (k > 0) append(' ')
+                        if (k == index) withStyle(SpanStyle(color = Accent, fontWeight = FontWeight.Bold)) { append(w.text) } else append(w.text)
+                    }
+                }, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
+                AppTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = index >= 0)
+                Text("רווח מפצל למילים נפרדות. שדה ריק מוחק את המילה.", style = MaterialTheme.typography.labelSmall)
+                if (repeats > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(everywhere, { everywhere = it })
+                    Text("לתקן בכל המקומות ($repeats נוספים)")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { if (text != original || everywhere) c.editCaptionWord(line.id, index, text, everywhere); onClose() }) { Text("שמירה") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("ביטול") } },
+    )
 }

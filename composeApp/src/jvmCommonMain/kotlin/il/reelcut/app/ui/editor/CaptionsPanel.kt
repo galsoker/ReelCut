@@ -129,6 +129,8 @@ fun CaptionsPanel(c: EditorController, p: Project) {
         }
     }
 
+    if (p.captions.isNotEmpty()) Text("טיפ: לחיצה כפולה על מילה בתצוגה מתקנת אותה", color = TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+
     // ---------------- import / export
     FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = pickSubs) { Icon(Icons.Default.Upload, null); Spacer(Modifier.width(4.dp)); Text("ייבוא SRT/VTT") }

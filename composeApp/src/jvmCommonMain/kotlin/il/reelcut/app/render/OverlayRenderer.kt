@@ -72,6 +72,21 @@ class OverlayRenderer {
     val layerBounds = HashMap<String, Rect>()
     /** Last drawn caption bounds, for dragging captions (anchor FREE). */
     var captionBounds: Rect? = null
+
+    /** Last drawn caption's layout, so a double tap can find the word under the finger. */
+    class CaptionHit(val lineId: String, val layout: TextLayoutResult, val origin: Offset, val wordRanges: List<Pair<IntRange, Int>>)
+    var captionHit: CaptionHit? = null
+
+    /** (caption line id, word index in line.words; -1 = the line has no word list). Ignores tilt/pop (small). */
+    fun wordAt(pos: Offset): Pair<String, Int>? {
+        val hit = captionHit ?: return null
+        val off = hit.layout.getOffsetForPosition(pos - hit.origin)
+        val idx = hit.wordRanges.firstOrNull { off in it.first }?.second
+            ?: hit.wordRanges.firstOrNull { off - 1 in it.first }?.second
+            ?: hit.wordRanges.minByOrNull { r -> minOf(kotlin.math.abs(r.first.first - off), kotlin.math.abs(r.first.last - off)) }?.second
+            ?: return null
+        return hit.lineId to idx
+    }
         private set
 
     // ================================================================== public API
@@ -86,7 +101,7 @@ class OverlayRenderer {
         selectedLayerId: String? = null,
         selectedCaption: Boolean = false,
     ) {
-        layerBounds.clear(); captionBounds = null
+        layerBounds.clear(); captionBounds = null; captionHit = null
         if (project.captionsEnabled) activeCaption(project, sourceMs)?.let {
             drawCaption(scope, measurer, project.styleOf(it), it, sourceMs, selectedCaption)
         }
@@ -121,7 +136,7 @@ class OverlayRenderer {
 
     // ================================================================== captions
 
-    private data class Shown(val text: String, val activeRange: IntRange?, val startMs: Long)
+    private data class Shown(val text: String, val activeRange: IntRange?, val startMs: Long, val firstWord: Int = 0, val words: List<String> = emptyList())
 
     /** Which words are on screen: the whole line, or N words at a time following speech (HEADLINE style). */
     private fun shownText(line: CaptionLine, st: CaptionStyle, sourceMs: Long): Shown {
@@ -132,9 +147,11 @@ class OverlayRenderer {
             val part = words.drop(chunk * st.wordsPerChunk).take(st.wordsPerChunk)
             val text = part.joinToString(" ") { it.text }
             val rel = active - chunk * st.wordsPerChunk
-            return Shown(text, if (rel in part.indices) rangeOf(part.map { it.text }, text, rel) else null, part.first().startMs)
+            val first = if (line.words.isEmpty()) -1 else chunk * st.wordsPerChunk
+            return Shown(text, if (rel in part.indices) rangeOf(part.map { it.text }, text, rel) else null, part.first().startMs, first, part.map { it.text })
         }
-        return Shown(line.text, if (active >= 0 && line.words.isNotEmpty()) rangeOf(line.words.map { it.text }, line.text, active) else null, line.startMs)
+        return Shown(line.text, if (active >= 0 && line.words.isNotEmpty()) rangeOf(line.words.map { it.text }, line.text, active) else null, line.startMs,
+            if (line.words.isEmpty()) -1 else 0, line.words.map { it.text })
     }
 
     private fun chunkStart(line: CaptionLine, st: CaptionStyle, sourceMs: Long): Long = shownText(line, st, sourceMs).startMs
@@ -196,6 +213,9 @@ class OverlayRenderer {
         val cx = st.centerX() * w; val cy = st.centerY() * h
         val pop = if (st.popIn) backOut(((sourceMs - shown.startMs) / 240f).coerceIn(0f, 1f)) else 1f
         captionBounds = Rect(cx - lw / 2 - sizePx * 0.3f, cy - lh / 2 - sizePx * 0.3f, cx + lw / 2 + sizePx * 0.3f, cy + lh / 2 + sizePx * 0.3f)
+        captionHit = CaptionHit(line.id, layout, Offset(cx - lw / 2, cy - lh / 2),
+            if (shown.firstWord < 0) listOf(0..shown.text.length to -1)
+            else shown.words.indices.mapNotNull { k -> rangeOf(shown.words, shown.text, k)?.let { it to shown.firstWord + k } })
 
         rotate(st.tiltDeg, Offset(cx, cy)) {
             scale(pop, pop, Offset(cx, cy)) {

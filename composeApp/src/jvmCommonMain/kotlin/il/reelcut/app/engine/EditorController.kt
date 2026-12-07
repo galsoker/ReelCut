@@ -282,6 +282,40 @@ class EditorController(val projectId: String, val models: ModelManager) {
         })
     }
 
+    /** Replace one word (double tap on the preview). Several words share the old word's time; empty deletes it. */
+    fun editCaptionWord(id: String, index: Int, newText: String, everywhere: Boolean = false) {
+        val p0 = _project.value ?: return
+        val line = p0.captions.firstOrNull { it.id == id } ?: return
+        if (index < 0 || index >= line.words.size) { setCaptionText(id, newText); return }
+        val old = line.words[index].text
+        val parts = newText.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        fun replaceIn(c: CaptionLine, at: Int): CaptionLine? {
+            val w = c.words[at]
+            val total = parts.sumOf { it.length }.coerceAtLeast(1)
+            var t = w.startMs
+            val repl = parts.mapIndexed { k, s ->
+                val end = if (k == parts.lastIndex) w.endMs else t + (w.endMs - w.startMs) * s.length / total
+                CaptionWord(s, t, end).also { t = end }
+            }
+            val words = c.words.take(at) + repl + c.words.drop(at + 1)
+            return if (words.isEmpty()) null else c.copy(words = words, text = words.joinToString(" ") { it.text })
+        }
+        update { p ->
+            p.copy(captions = p.captions.mapNotNull { c ->
+                when {
+                    c.id == id -> replaceIn(c, index)
+                    everywhere -> {
+                        var cur: CaptionLine? = c
+                        var k = cur!!.words.size - 1
+                        while (k >= 0 && cur != null) { if (cur.words[k].text == old) cur = replaceIn(cur, k); k-- }
+                        cur
+                    }
+                    else -> c
+                }
+            })
+        }
+    }
+
     fun shiftCaption(id: String, deltaMs: Long) = update { p ->
         p.copy(captions = p.captions.map { c -> if (c.id != id) c else c.shift(deltaMs) }.sortedBy { it.startMs })
     }
