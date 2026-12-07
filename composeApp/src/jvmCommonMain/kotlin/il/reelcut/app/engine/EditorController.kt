@@ -277,6 +277,112 @@ class EditorController(val projectId: String, val models: ModelManager) {
         }
     }
 
+    // ------------------------------------------------------------------ AI transcription (multi-engine + alignment)
+
+    /** Summary of the last AI transcription (engines used, Gemini segments, words to check). */
+    val aiReport = MutableStateFlow<String?>(null)
+    private var pcmCache: Pair<String, FloatArray>? = null
+
+    private suspend fun projectPcm(p: Project): FloatArray {
+        val f = repo.videoFile(p)
+        val key = "${f.length()}_${f.lastModified()}"
+        pcmCache?.takeIf { it.first == key }?.let { return it.second }
+        val pcm = Platform.services.media.decodeAudioMono(f, Transcriber.SAMPLE_RATE)
+        Transcriber.normalize(pcm)
+        pcmCache = key to pcm
+        return pcm
+    }
+
+    /**
+     * Ozen + Whisper Turbo (if downloaded) + Gemini (if a key is set), then word-by-word forced alignment
+     * and quality control. Runs in the background; the editor stays usable.
+     */
+    fun transcribeAi(language: SpeechLanguage) {
+        val p = _project.value ?: return
+        transcribeJob?.cancel()
+        transcribeJob = scope.launch {
+            val dir = models.builtIn.value ?: runCatching { Platform.services.fastModelDir() }.getOrNull().also { models.setBuiltIn(it) }
+            if (dir == null) { say("המודל המובנה חסר בגרסה הזו"); return@launch }
+            _transcription.value = TaskState.Running("מכין אודיו…", 0f)
+            _transcribeSeconds.value = 0
+            val ticker = launch { while (true) { delay(1000); _transcribeSeconds.value++ } }
+            try {
+                val pcm = withContext(Dispatchers.IO) { projectPcm(p) }
+                val engine = Transcriber.obtainFastEngine(dir)
+                val settings = repo.settings()
+                val f = repo.videoFile(p)
+                val turbo = models.readyModel()?.first
+                val report = il.reelcut.app.asr.AccuratePipeline(engine, java.io.File(projectDir, "asr_cache"))
+                    .run(pcm, "${f.length()}_${f.lastModified()}_${language.code}", il.reelcut.app.asr.AccuratePipeline.Options(turbo, settings.geminiKey.ifBlank { null }, settings.geminiModel.ifBlank { il.reelcut.app.asr.GeminiVerifier.DEFAULT_MODEL }, language)) { stage, prog ->
+                        _transcription.value = TaskState.Running(stage, prog)
+                    }
+                val (lines, fixes) = il.reelcut.app.subtitles.PersonalDictionary.apply(Transcriber.groupIntoLines(report.words))
+                update { it.copy(captions = lines, captionsEnabled = true) }
+                _transcription.value = TaskState.Idle
+                val summary = buildString {
+                    append("מנועים: ").append(report.engines.joinToString(" + "))
+                    if (turbo == null) append(" (הורידו את המודל הגדול כדי להוסיף את Turbo)")
+                    if (report.geminiFailed > 0) append(" • Gemini נכשל ב-${report.geminiFailed} קטעים")
+                    report.geminiError?.let { append(" (").append(it).append(")") }
+                    append(" • ${report.flagged} מילים לבדיקה")
+                    if (fixes > 0) append(" • $fixes תיקונים מהמילון")
+                    append(" • ${_transcribeSeconds.value} שנ'")
+                }
+                aiReport.value = summary
+                say(if (lines.isEmpty()) "לא זוהה דיבור" else summary)
+            } catch (e: CancellationException) { throw e
+            } catch (e: OutOfMemoryError) { Transcriber.release(); _transcription.value = TaskState.Error("אין מספיק זיכרון. סגרו אפליקציות אחרות ונסו שוב.")
+            } catch (e: Throwable) { _transcription.value = TaskState.Error("התמלול נכשל: ${e.message ?: e::class.simpleName}")
+            } finally { ticker.cancel() }
+        }
+    }
+
+    /** Re-aligns one caption line to the audio (after a manual fix, or on request). */
+    fun resyncLine(id: String, quiet: Boolean = false) {
+        val p = _project.value ?: return
+        val line = p.captions.firstOrNull { it.id == id } ?: return
+        if (line.words.isEmpty()) return
+        scope.launch {
+            try {
+                val dir = models.builtIn.value ?: Platform.services.fastModelDir() ?: return@launch
+                val pcm = withContext(Dispatchers.IO) { projectPcm(p) }
+                val engine = Transcriber.obtainFastEngine(dir)
+                val aligner = il.reelcut.app.asr.ForcedAligner(engine)
+                val sp = aligner.speech(pcm)
+                val aligned = withContext(Dispatchers.Default) {
+                    il.reelcut.app.asr.AccuratePipeline.qualityControl(aligner.align(pcm, line.words.map { it.copy(flag = null, conf = 1f) }, sp), sp)
+                }
+                update { pr -> pr.copy(captions = pr.captions.map { c ->
+                    if (c.id != id || c.text != line.text) c
+                    else c.copy(words = aligned, startMs = minOf(c.startMs, aligned.first().startMs), endMs = maxOf(aligned.last().endMs, aligned.first().startMs + 300))
+                }) }
+                if (!quiet) say("השורה סונכרנה מחדש לאודיו")
+            } catch (e: CancellationException) { throw e
+            } catch (e: Throwable) { if (!quiet) say("הסנכרון נכשל: ${e.message}") }
+        }
+    }
+
+    /** Jumps to the next word marked for checking (after the playhead). Returns false if none. */
+    fun nextFlagged(): Boolean {
+        val p = _project.value ?: return false
+        val src = sourcePosition()
+        val all = p.captions.flatMap { l -> l.words.filter { it.flag != null }.map { l to it } }.sortedBy { it.second.startMs }
+        val hit = all.firstOrNull { it.second.startMs > src + 50 } ?: all.firstOrNull() ?: return false
+        val out = mapper.sourceRangeToOutput(hit.second.startMs, hit.second.endMs).firstOrNull()?.first ?: return false
+        player.pause(); seekTo(out)
+        selectedCaptionId.value = null
+        say("לבדיקה: \"${hit.second.text}\" — ${hit.second.flag}")
+        return true
+    }
+
+    fun flaggedCount(p: Project) = p.captions.sumOf { l -> l.words.count { it.flag != null } }
+
+    /** Seeks to a word (source time) of a caption line. */
+    fun seekToSource(sourceMs: Long) {
+        val out = mapper.sourceRangeToOutput(sourceMs, sourceMs + 1).firstOrNull()?.first ?: return
+        player.pause(); seekTo(out)
+    }
+
     fun cancelTranscription() { Transcriber.abort(); transcribeJob?.cancel(); _transcription.value = TaskState.Idle }
     fun dismissTranscriptionError() { _transcription.value = TaskState.Idle }
 
@@ -308,7 +414,7 @@ class EditorController(val projectId: String, val models: ModelManager) {
         update { p ->
             p.copy(captions = p.captions.mapNotNull { c ->
                 when {
-                    c.id == id -> replaceIn(c, index)
+                    c.id == id -> replaceIn(c, index)?.let { nc -> nc.copy(words = nc.words.map { if (it.flag != null) it.copy(flag = null, conf = 1f) else it }) }
                     everywhere -> {
                         var cur: CaptionLine? = c
                         var k = cur!!.words.size - 1
@@ -319,6 +425,8 @@ class EditorController(val projectId: String, val models: ModelManager) {
                 }
             })
         }
+        // The new word gets its real time from the audio; the neighbours keep theirs.
+        if (newText.isNotBlank()) resyncLine(id, quiet = true)
     }
 
     fun shiftCaption(id: String, deltaMs: Long) = update { p ->

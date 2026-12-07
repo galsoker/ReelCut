@@ -14,6 +14,8 @@ interface FastAsrEngine {
     fun decode(mel: FloatArray, maxTokens: Int): List<Int>
     /** Tokens + start frame (20 ms) of each token and one more for the end; null times = no alignment model. */
     fun decodeAligned(mel: FloatArray, maxTokens: Int, audioFrames: Int): Pair<List<Int>, IntArray?> = decode(mel, maxTokens) to null
+    /** Forced alignment: start frame (20 ms) of each given token + one for the end. Null = no alignment model. */
+    fun forceAlign(mel: FloatArray, tokens: List<Int>, audioFrames: Int): IntArray? = null
     fun close()
 }
 

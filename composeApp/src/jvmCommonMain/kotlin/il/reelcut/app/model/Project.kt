@@ -61,7 +61,15 @@ data class Segment(
 // ------------------------------------------------------------------ captions
 
 @Serializable
-data class CaptionWord(val text: String, val startMs: Long, val endMs: Long)
+data class CaptionWord(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+    /** 0..1: how sure the recognizers and the aligner are about this word (1 = sure). */
+    val conf: Float = 1f,
+    /** Why the word should be checked by a person (null = nothing suspicious). */
+    val flag: String? = null,
+)
 
 @Serializable
 data class CaptionLine(

@@ -70,7 +70,8 @@ fun CaptionsPanel(c: EditorController, p: Project) {
     val selectedId by c.selectedCaptionId.collectAsState()
     val position by c.position.collectAsState()
     var language by rememberSaveable { mutableStateOf(SpeechLanguage.HEBREW) }
-    var accurate by rememberSaveable { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableStateOf(0) }   // 0 fast, 1 Turbo, 2 AI (multi-engine + alignment)
+    val accurate = mode == 1
     var editing by remember { mutableStateOf<String?>(null) }
     var importProgress by remember { mutableStateOf<Float?>(null) }
     var importFailed by remember { mutableStateOf(false) }
@@ -95,12 +96,19 @@ fun CaptionsPanel(c: EditorController, p: Project) {
     } else {
         Text("כתוביות אוטומטיות – בלי אינטרנט", style = MaterialTheme.typography.titleMedium)
         if (task is TaskState.Error) { Text((task as TaskState.Error).message, color = Accent); TextButton(onClick = c::dismissTranscriptionError) { Text("סגירה") } }
-        ChipRow(listOf(false, true), accurate, { if (it) "דיוק מרבי (מודל 870MB)" else "מהיר (מובנה)" }) { accurate = it }
+        ChipRow(listOf(0, 1, 2), mode, { when (it) { 0 -> "מהיר (מובנה)"; 1 -> "דיוק מרבי (870MB)"; else -> "AI מדויק" } }) { mode = it }
         Text(
-            if (accurate) "מודל ivrit.ai Turbo: הכי מדויק, אבל בטלפון לוקח דקות. במחשב מהיר."
-            else "מודל עברי קל שמובנה באפליקציה: סרטון של דקה תוך שניות.",
+            when (mode) {
+                1 -> "מודל ivrit.ai Turbo: הכי מדויק, אבל בטלפון לוקח דקות. במחשב מהיר."
+                2 -> "שני המנועים (Ozen + Turbo אם הורד) משווים זה לזה, Gemini בודק אם הוגדר מפתח, ואז כל מילה מסונכרנת לאודיו. מילים מפוקפקות מסומנות לבדיקה."
+                else -> "מודל עברי קל שמובנה באפליקציה: סרטון של דקה תוך שניות."
+            },
             color = TextDim, style = MaterialTheme.typography.labelSmall,
         )
+        if (mode == 2) {
+            if (!bigReady) Text("בלי המודל הגדול ירוץ רק מנוע אחד (Ozen) + Gemini + סנכרון. להשוואה מלאה הורידו את המודל הגדול בלשונית \"דיוק מרבי\".", color = TextDim, style = MaterialTheme.typography.labelSmall)
+            GeminiKeyCard()
+        }
         Spacer(Modifier.height(6.dp))
         ChipRow(SpeechLanguage.entries, language, { it.label }) { language = it }
         val needsDownload = (accurate && !bigReady) || (!accurate && builtIn == null && !bigReady)
@@ -123,13 +131,14 @@ fun CaptionsPanel(c: EditorController, p: Project) {
             }
         } else {
             Spacer(Modifier.height(8.dp))
-            Button(onClick = { c.transcribe(language, accurate) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Button(onClick = { if (mode == 2) c.transcribeAi(language) else c.transcribe(language, accurate) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                 Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp))
                 Text(if (p.captions.isEmpty()) "יצירת כתוביות אוטומטיות" else "תמלול מחדש (יחליף את הקיימות)")
             }
         }
     }
 
+    if (p.captions.isNotEmpty()) ReviewCard(c, p)
     if (p.captions.isNotEmpty()) {
         Text("טיפ: לחיצה כפולה על מילה בתצוגה מתקנת אותה. גרירה מזיזה את הכתובית.", color = TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         CurrentCaptionCard(c, p, position)
@@ -236,6 +245,22 @@ private fun CaptionEditDialog(c: EditorController, line: CaptionLine, isLast: Bo
         text = {
             Column {
                 AppTextField(text, { text = it }, Modifier.fillMaxWidth())
+                if (line.words.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("לחיצה על מילה קופצת אליה בסרטון", style = MaterialTheme.typography.labelSmall, color = TextDim)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        line.words.forEach { w ->
+                            Column(
+                                Modifier.clip(RoundedCornerShape(8.dp)).background(if (w.flag != null) Accent.copy(alpha = 0.35f) else Surface2)
+                                    .clickable { c.seekToSource(w.startMs) }.padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(w.text, style = MaterialTheme.typography.bodyMedium)
+                                Text("${formatTime(w.startMs)}", style = MaterialTheme.typography.labelSmall, color = TextDim)
+                            }
+                        }
+                    }
+                    line.words.firstOrNull { it.flag != null }?.let { Text("לבדיקה: \"${it.text}\" — ${it.flag}", style = MaterialTheme.typography.labelSmall, color = Accent) }
+                }
                 Spacer(Modifier.height(8.dp))
                 Text("תזמון", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -243,6 +268,7 @@ private fun CaptionEditDialog(c: EditorController, line: CaptionLine, isLast: Bo
                     TextButton(onClick = { c.shiftCaption(line.id, 100) }) { Text("כולה +0.1") }
                     TextButton(onClick = { c.setCaptionEdges(line.id, -100, 0) }) { Text("התחלה −0.1") }
                     TextButton(onClick = { c.setCaptionEdges(line.id, 0, 100) }) { Text("סוף +0.1") }
+                    TextButton(onClick = { save(); c.resyncLine(line.id) }) { Text("סנכרון מחדש לאודיו") }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     TextButton(onClick = { save(); c.splitCaption(line.id); onClose() }, enabled = text.trim().contains(' ')) { Text("פיצול") }
@@ -324,5 +350,45 @@ private fun FillerCard(c: EditorController, p: Project) {
             Text(if (n > 0) "הסרת $n מילות מילוי מהסרטון" else "אין מילות מילוי")
         }
         Text("חותך את הקטעים מהווידאו ומהכתוביות. אפשר לבטל.", color = TextDim, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+
+/** Words marked for checking after AI transcription: count + jump to the next one. */
+@Composable
+private fun ReviewCard(c: EditorController, p: Project) {
+    val n = c.flaggedCount(p)
+    val report by c.aiReport.collectAsState()
+    if (n == 0 && report == null) return
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Surface2).padding(10.dp)) {
+        report?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextDim) }
+        if (n > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$n מילים מסומנות לבדיקה", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Button(onClick = { c.nextFlagged() }, colors = ButtonDefaults.buttonColors(containerColor = Accent2)) { Text("למילה הבאה") }
+        } else Text("אין מילים לבדיקה ✓", style = MaterialTheme.typography.titleSmall)
+        if (n > 0) Text("לחיצה כפולה על המילה בתצוגה מתקנת אותה, והזמן שלה מחושב מחדש מהאודיו.", color = TextDim, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/** Optional Gemini key (the user's own), saved only on this device. */
+@Composable
+private fun GeminiKeyCard() {
+    val repo = remember { il.reelcut.app.drafts.ProjectRepository() }
+    var settings by remember { mutableStateOf(repo.settings()) }
+    var key by remember { mutableStateOf(settings.geminiKey) }
+    var open by remember { mutableStateOf(settings.geminiKey.isBlank()) }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp)).background(Surface2).padding(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (settings.geminiKey.isBlank()) "Gemini (אופציונלי): לא מוגדר" else "Gemini: מוגדר ✓", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            TextButton(onClick = { open = !open }) { Text(if (open) "סגירה" else "עריכה") }
+        }
+        if (open) {
+            AppTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), label = "מפתח API של Gemini", singleLine = true)
+            Text("מקבלים מפתח חינם ב-aistudio.google.com. המפתח נשמר רק במכשיר. בתוכנית החינמית גוגל עשויה להשתמש באודיו לשיפור המוצרים שלה. האודיו נשלח רק בתמלול AI.", color = TextDim, style = MaterialTheme.typography.labelSmall)
+            Row {
+                TextButton(onClick = { settings = settings.copy(geminiKey = key); repo.saveSettings(settings); open = false }) { Text("שמירה") }
+                if (settings.geminiKey.isNotBlank()) TextButton(onClick = { key = ""; settings = settings.copy(geminiKey = ""); repo.saveSettings(settings) }) { Text("מחיקת המפתח", color = Accent) }
+            }
+        }
     }
 }

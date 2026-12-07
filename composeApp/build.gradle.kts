@@ -190,6 +190,15 @@ compose.desktop {
 }
 
 // CI check of the fast speech engine (see .github/workflows/build.yml).
+tasks.register<JavaExec>("asrEval") {
+    val c = kotlin.targets.getByName("desktop").compilations.getByName("main")
+    dependsOn(c.compileTaskProvider, copyWhisperNative)
+    classpath = files(c.output.allOutputs, c.runtimeDependencyFiles)
+    mainClass.set("il.reelcut.app.desktop.AsrEvalKt")
+    jvmArgs("-Xmx6g")
+    args = listOf("modelDir", "manifest", "turbo", "report").map { project.findProperty(it)?.toString() ?: "" }
+}
+
 tasks.register<JavaExec>("asrSmokeTest") {
     val c = kotlin.targets.getByName("desktop").compilations.getByName("main")
     dependsOn(c.compileTaskProvider)

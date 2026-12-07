@@ -52,6 +52,15 @@ class OzenEngine(dir: File, threads: Int) : FastAsrEngine {
 
     override fun decodeAligned(mel: FloatArray, maxTokens: Int, audioFrames: Int): Pair<List<Int>, IntArray?> = run(mel, maxTokens, audioFrames)
 
+    override fun forceAlign(mel: FloatArray, tokens: List<Int>, audioFrames: Int): IntArray? {
+        if (align == null || tokens.isEmpty()) return null
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(mel), longArrayOf(1, 80, 3000)).use { feats ->
+            enc.run(mapOf(encInput to feats)).use { encOut ->
+                return alignTokens(tokens, encOut.get(0) as OnnxTensor, audioFrames)
+            }
+        }
+    }
+
     private fun run(mel: FloatArray, maxTokens: Int, audioFrames: Int): Pair<List<Int>, IntArray?> {
         val tokens = ArrayList<Int>()
         var starts: IntArray? = null

@@ -26,7 +26,7 @@ enum class SpeechLanguage(val code: String, val label: String) {
  */
 object Transcriber {
     private const val TAG = "Transcriber"
-    private const val SAMPLE_RATE = 16_000
+    const val SAMPLE_RATE = 16_000
 
     private val mutex = Mutex()
     private var ctxPtr = 0L
@@ -39,6 +39,16 @@ object Transcriber {
     )
 
     private var fastEngine: il.reelcut.app.asr.FastAsrEngine? = null
+
+    /** The built-in fast engine (Ozen), loaded once and shared (also used for forced alignment). */
+    @Synchronized
+    fun obtainFastEngine(modelDir: File): il.reelcut.app.asr.FastAsrEngine {
+        fastEngine?.takeIf { fastDir == modelDir.absolutePath }?.let { return it }
+        fastEngine?.close()
+        val cores = Runtime.getRuntime().availableProcessors()
+        val threads = if (Platform.services.isDesktop) (cores / 2).coerceIn(2, 8) else (cores / 2).coerceIn(2, 4)
+        return Platform.services.createFastEngine(modelDir, threads).also { fastEngine = it; fastDir = modelDir.absolutePath }
+    }
     private var fastDir: String? = null
 
     /** FAST path: Ozen-v1 on ONNX Runtime. A minute of video takes seconds. */
@@ -96,6 +106,18 @@ object Transcriber {
             if (pcm.size < SAMPLE_RATE / 2) throw TranscriptionException("האודיו קצר מדי")
             normalize(pcm)
 
+            val words = turboWordsLocked(pcm, model, language, fastModel, onProgress)
+            onProgress("מסדר שורות כתוביות…", 0.99f)
+            groupIntoLines(words)
+        }
+    }
+
+
+    /** Whisper (whisper.cpp) words with DTW times for already-decoded, normalised 16 kHz audio. Thread-safe. */
+    suspend fun transcribeWords(pcm: FloatArray, model: File, language: SpeechLanguage, onProgress: (String, Float) -> Unit): List<CaptionWord> =
+        withContext(Dispatchers.Default) { mutex.withLock { turboWordsLocked(pcm, model, language, false, onProgress) } }
+
+    private fun turboWordsLocked(pcm: FloatArray, model: File, language: SpeechLanguage, fastModel: Boolean, onProgress: (String, Float) -> Unit): List<CaptionWord> {
             if (ctxPtr == 0L || loadedPath != model.absolutePath) {
                 onProgress("טוען מודל עברית לזיכרון…", 0.09f)
                 release()
@@ -121,13 +143,11 @@ object Transcriber {
 
             val words = collectWords(ctxPtr, pcm)
             println("$TAG: ${words.size} words")
-            onProgress("מסדר שורות כתוביות…", 0.99f)
-            groupIntoLines(words)
-        }
+            return words
     }
 
     /** Peak-normalizes quiet recordings so the model hears them clearly. */
-    private fun normalize(pcm: FloatArray) {
+    fun normalize(pcm: FloatArray) {
         var peak = 0f
         for (s in pcm) { val a = if (s < 0) -s else s; if (a > peak) peak = a }
         if (peak in 1e-4f..0.5f) { val g = 0.9f / peak; for (i in pcm.indices) pcm[i] *= g }

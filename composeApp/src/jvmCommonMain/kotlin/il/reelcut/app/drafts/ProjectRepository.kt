@@ -87,6 +87,9 @@ class ProjectRepository(private val root: File = File(Platform.services.dataDir,
         val deletedCount: Int = 0,
         /** The 3-step editor tour was shown. */
         val tourDone: Boolean = false,
+        /** The user's own Google Gemini API key (optional, stays on this device). */
+        val geminiKey: String = "",
+        val geminiModel: String = "",
     )
 
     fun settings(): Settings = runCatching { json.decodeFromString(Settings.serializer(), settingsFile.readText()) }.getOrDefault(Settings())

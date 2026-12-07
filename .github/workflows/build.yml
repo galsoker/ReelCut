@@ -197,6 +197,50 @@ jobs:
             composeApp/build/compose/binaries/main/dmg/*.dmg
             composeApp/build/compose/binaries/main/deb/*.deb
 
+  asr-eval:
+    name: Transcription accuracy (Hebrew test set)
+    needs: model
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: fast-model
+          path: composeApp/desktopResources/common/models/ozen
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test set (neural TTS with word times + real FLEURS speech)
+        run: |
+          sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null)
+          pip install --quiet edge-tts huggingface_hub pyarrow tokenizers numpy
+          python tools/make_eval_set.py evalset composeApp/desktopResources/common/models/ozen/tokenizer.json
+      - uses: actions/cache@v4
+        with:
+          path: turbo
+          key: ivrit-turbo-q8-ggml-v1
+      - name: Big model (ivrit.ai Turbo q8)
+        run: |
+          mkdir -p turbo
+          [ -s turbo/turbo.bin ] || curl -sSL --retry 3 -o turbo/turbo.bin "https://huggingface.co/linkstar612/polyvox-whisper-ggml/resolve/main/ggml-ivrit-he-turbo-q8_0.bin"
+          ls -la turbo
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Evaluate (Kotlin pipeline, same code as the app)
+        run: ./gradlew :composeApp:asrEval -PmodelDir=$PWD/composeApp/desktopResources/common/models/ozen -Pmanifest=$PWD/evalset/manifest.json -Pturbo=$PWD/turbo/turbo.bin -Preport=$PWD/asr-report.md
+      - name: Report
+        if: always()
+        run: '[ -f asr-report.md ] && cat asr-report.md >> $GITHUB_STEP_SUMMARY || true'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: asr-report
+          path: asr-report.md
+
   release:
     name: Publish downloads (GitHub Release)
     needs: [ android, android-emulator, desktop ]
