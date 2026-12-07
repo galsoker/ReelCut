@@ -194,12 +194,12 @@ object Transcriber {
         return result
     }
 
+    /** Lenient UTF-8 (a word can end in half a Hebrew letter); broken bytes are dropped. JVM refuses an empty replaceWith(). */
     private fun decodeUtf8(bytes: ByteArray): String =
         Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPLACE)
             .onUnmappableCharacter(CodingErrorAction.REPLACE)
-            .replaceWith("")
-            .decode(ByteBuffer.wrap(bytes)).toString()
+            .decode(ByteBuffer.wrap(bytes)).toString().replace("\uFFFD", "")
 
     private val junk = Regex("""[\[(（].*?[\])）]|♪|♫|�""")
 
