@@ -97,6 +97,10 @@ object JavaCvMedia : MediaIO {
         frameAt(video, atMs, 480)?.let { ImageIO.write(it, "jpg", out) }
     }
 
+    override fun writeFrame(video: File, atMs: Long, shortSide: Int, out: File) {
+        frameAt(video, atMs, shortSide * 16 / 9)?.let { ImageIO.write(it, "jpg", out) }
+    }
+
     override fun loadImage(file: File): ImageBitmap? = runCatching { ImageIO.read(file)?.toComposeImageBitmap() }.getOrNull()
 
     override fun writePng(argb: IntArray, width: Int, height: Int, out: File) {

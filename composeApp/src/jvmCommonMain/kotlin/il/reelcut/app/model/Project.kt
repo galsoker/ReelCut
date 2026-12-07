@@ -367,4 +367,10 @@ data class ColorFilters(
 }
 
 @Serializable
-data class MotionEffects(val fadeIn: Boolean = false, val fadeOut: Boolean = false, val slowZoom: Boolean = false)
+data class MotionEffects(
+    val fadeIn: Boolean = false,
+    val fadeOut: Boolean = false,
+    val slowZoom: Boolean = false,
+    /** Short dissolve at every cut so a jump in the middle of motion doesn't read as a glitch. */
+    val smoothCuts: Boolean = true,
+)

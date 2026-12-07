@@ -18,6 +18,8 @@ import java.nio.ByteOrder
 class GainAudioProcessor(
     private val itemOffsetMs: Long,
     private val gainAt: (outputMs: Long) -> Float,
+    /** Per-sample multiplier by output time (ms): short fades at cuts so clips never meet with a click. */
+    private val edgeAt: ((outputMs: Double) -> Float)? = null,
 ) : BaseAudioProcessor() {
 
     private var framesProcessed = 0L
@@ -48,7 +50,8 @@ class GainAudioProcessor(
             }
             // One-pole smoothing ≈ 15 ms, no clicks when the gain changes.
             currentGain += (target - currentGain) * 0.0015f
-            val g = currentGain
+            val g = if (edgeAt == null) currentGain
+                else currentGain * edgeAt.invoke(itemOffsetMs + (framesProcessed + f) * 1000.0 / fmt.sampleRate)
             for (c in 0 until channels) {
                 if (isFloat) {
                     out.putFloat((inputBuffer.float * g).coerceIn(-1f, 1f))

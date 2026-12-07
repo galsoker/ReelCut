@@ -22,6 +22,8 @@ import il.reelcut.app.audio.GainAudioProcessor
 import il.reelcut.app.audio.AudioMixer
 import il.reelcut.app.drafts.ProjectRepository
 import il.reelcut.app.engine.ExportMath
+import il.reelcut.app.engine.CutMath
+import il.reelcut.app.render.CutFrames
 import il.reelcut.app.platform.ExportSettings
 import il.reelcut.app.model.Project
 import il.reelcut.app.engine.TimeMapper
@@ -50,10 +52,12 @@ object ExportEngine {
 
     suspend fun export(
         context: Context,
-        project: Project,
+        original: Project,
         settings: ExportSettings,
         onProgress: (stage: String, progress: Float) -> Unit,
     ): Uri {
+        // Frame-exact cut points (no partial/duplicate frames, no A/V drift across many jump cuts).
+        val project = original.copy(segments = CutMath.normalize(original.segments, original.frameRate))
         val repo = ProjectRepository()
         val dir = repo.projectDir(project.id)
         val video = repo.videoFile(project)
@@ -62,6 +66,8 @@ object ExportEngine {
         onProgress("מכין אודיו…", 0f)
         val mix = AudioMixer.mix(project, dir)
         val mapper = TimeMapper(project.segments)
+        val cutOutputs = CutMath.cuts(project.segments).map { it.outputMs }.toLongArray()
+        withContext(Dispatchers.IO) { CutFrames.prepare(project) }
         val (outW, outH) = ExportMath.outputSize(project, settings.resolution.maxShortSide)
 
         val videoItems = project.segments.mapIndexed { i, seg ->
@@ -77,7 +83,7 @@ object ExportEngine {
             EditedMediaItem.Builder(mediaItem)
                 .setEffects(
                     Effects(
-                        listOf(GainAudioProcessor(offset) { t -> AudioMixer.originalGain(project, mix.voiceSpeech, t) }),
+                        listOf(GainAudioProcessor(offset, { t -> AudioMixer.originalGain(project, mix.voiceSpeech, t) }, { t -> CutMath.edgeGain(cutOutputs, t) })),
                         ExportEffects.forItem(context, project, mapper, offset, outW, outH, settings.cap30fps),
                     )
                 ).build()

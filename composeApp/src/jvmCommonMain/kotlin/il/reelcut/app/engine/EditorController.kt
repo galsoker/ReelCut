@@ -119,6 +119,7 @@ class EditorController(val projectId: String, val models: ModelManager) {
             val p = repo.load(projectId) ?: return@launch
             _project.value = p
             mapper = TimeMapper(p.segments)
+            prepareCutFrames(p)
             player.load(repo.videoFile(p), p.segments, 0)
             player.setFilters(p.filters)
             remix(p)
@@ -146,10 +147,17 @@ class EditorController(val projectId: String, val models: ModelManager) {
             mapper = TimeMapper(new.segments)
             player.load(repo.videoFile(new), new.segments, position.value.coerceAtMost((new.outputDurationMs - 1).coerceAtLeast(0)))
         }
+        if (old.segments != new.segments || old.motion != new.motion) prepareCutFrames(new)
         if (old.filters != new.filters) player.setFilters(new.filters)
         if (old.voiceClips != new.voiceClips || old.segments != new.segments || old.music != new.music || old.extraMusic != new.extraMusic || old.cleanedAudio != new.cleanedAudio ||
             (old.captions.isEmpty() != new.captions.isEmpty())) remix(new)
         scheduleSave()
+    }
+
+    private var cutFramesJob: kotlinx.coroutines.Job? = null
+    private fun prepareCutFrames(p: Project) {
+        cutFramesJob?.cancel()
+        cutFramesJob = scope.launch(Dispatchers.IO) { kotlinx.coroutines.delay(600); il.reelcut.app.render.CutFrames.prepare(p) }
     }
 
     fun checkpoint() {

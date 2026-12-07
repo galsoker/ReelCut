@@ -105,6 +105,7 @@ class OverlayRenderer {
         layerBounds.clear(); captionBounds = null; captionHit = null
         if (project.bgRemoval != null) BgRemovalDraw.draw(scope, project, sourceMs, outputMs)   // new background behind the person
         if (project.bRolls.isNotEmpty()) BRollFrames.draw(scope, project, outputMs)   // cutaway under the text
+        CutFrames.draw(scope, project, outputMs)   // smooth cut: outgoing frame fades over the new clip
         if (project.captionsEnabled) activeCaption(project, sourceMs)?.let {
             drawCaption(scope, measurer, project.styleOf(it), it, sourceMs, selectedCaption)
         }
@@ -119,6 +120,7 @@ class OverlayRenderer {
     fun stateKey(project: Project, outputMs: Long, sourceMs: Long): String {
         val sb = StringBuilder()
         BRollFrames.active(project, outputMs)?.let { (b, i) -> sb.append('#').append(b.id).append(i) }
+        CutFrames.stateKey(project, outputMs)?.let { sb.append(it) }
         BgRemovalDraw.frameIndex(project, sourceMs)?.let { sb.append('~').append(project.bgRemoval!!.mode).append(it).append('z').append((il.reelcut.app.engine.ExportMath.zoom(project, outputMs) * 100).toInt()) }
         if (project.captionsEnabled) activeCaption(project, sourceMs)?.let { c ->
             val st = project.styleOf(c)

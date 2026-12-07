@@ -45,6 +45,16 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
                 FileOutputStream(out).use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             } finally { r.release() }
         }
+        override fun writeFrame(video: File, atMs: Long, shortSide: Int, out: File) {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(video.absolutePath)
+                val frame = r.getFrameAtTime(atMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST) ?: return
+                val k = minOf(1f, shortSide.toFloat() / minOf(frame.width, frame.height))
+                val scaled = if (k < 1f) Bitmap.createScaledBitmap(frame, (frame.width * k).toInt().coerceAtLeast(1), (frame.height * k).toInt().coerceAtLeast(1), true) else frame
+                FileOutputStream(out).use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            } finally { r.release() }
+        }
         override fun loadImage(file: File): ImageBitmap? = BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
         override fun writePng(argb: IntArray, width: Int, height: Int, out: File) {
             val b = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888)

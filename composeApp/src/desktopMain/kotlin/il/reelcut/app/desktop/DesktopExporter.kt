@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.toAwtImage
 import il.reelcut.app.audio.AudioMixer
 import il.reelcut.app.drafts.ProjectRepository
 import il.reelcut.app.engine.ExportMath
+import il.reelcut.app.engine.CutMath
+import il.reelcut.app.render.CutFrames
 import il.reelcut.app.engine.TimeMapper
 import il.reelcut.app.media.Resampler
 import il.reelcut.app.media.WavIO
@@ -69,13 +71,17 @@ object DesktopExporter : Exporter {
 
     override fun cancel() { job?.cancel() }
 
-    private suspend fun export(project: Project, repo: ProjectRepository, settings: ExportSettings, out: File, progress: (String, Float) -> Unit) {
+    private suspend fun export(original: Project, repo: ProjectRepository, settings: ExportSettings, out: File, progress: (String, Float) -> Unit) {
+        // Frame-exact cut points; constant output frame rate.
+        val fps = CutMath.outputFps(if (settings.cap30fps) minOf(original.frameRate, 30f) else original.frameRate)
+        val project = original.copy(segments = CutMath.normalize(original.segments, fps))
         val dir = repo.projectDir(project.id)
         val video = repo.videoFile(project)
+        CutFrames.prepare(project)
+        val cutOutputs = CutMath.cuts(project.segments).map { it.outputMs }.toLongArray()
         val mapper = TimeMapper(project.segments)
         val total = project.outputDurationMs.coerceAtLeast(1)
         val (w, h) = ExportMath.outputSize(project, settings.resolution.maxShortSide)
-        val fps = if (settings.cap30fps) minOf(project.frameRate, 30f) else project.frameRate
 
         // ---- audio: original (mapped to the edit, with volume + smooth ducking) + background mix
         progress("מכין אודיו…", 0f)
@@ -94,7 +100,7 @@ object DesktopExporter : Exporter {
             val oi = (mapper.outputToSource(om) * sr / 1000).toInt()
             var s = if (oi in original.indices) original[oi] * gain else 0f
             if (i in bg.indices) s += bg[i]
-            audio[i] = s.coerceIn(-1f, 1f)
+            audio[i] = (s * CutMath.edgeGain(cutOutputs, i * 1000.0 / sr)).coerceIn(-1f, 1f)
         }
 
         // ---- encoder
@@ -131,37 +137,54 @@ object DesktopExporter : Exporter {
             rec.start()
             grabber.start()
             val rotation = JavaCvMedia.rotationOf(grabber)
-            val minStepMs = if (settings.cap30fps) 1000.0 / 30 else 0.0
-            var lastOut = -1e9
+            // Constant frame rate output: for every output frame time pick the source frame showing at that
+            // moment (hold / skip as needed). Phone video is VFR; feeding its uneven timestamps to a fixed-rate
+            // encoder made frames bunch up and skip, which shows as judder during pans.
+            val step = 1000.0 / fps
+            var n = 0L
             var overlay: BufferedImage? = null
+            fun copyOf(img: BufferedImage) = BufferedImage(img.width, img.height, BufferedImage.TYPE_3BYTE_BGR).also { c ->
+                val g = c.createGraphics(); g.drawImage(img, 0, 0, null); g.dispose()
+            }
             project.segments.forEachIndexed { si, seg ->
+                val outStart = mapper.segmentOutputStarts[si]
+                val outEnd = outStart + seg.durationMs
                 grabber.timestamp = seg.sourceStartMs * 1000
-                while (true) {
+                var held: BufferedImage? = null
+                var pending: BufferedImage? = null
+                var pendingMs = 0.0
+                var eos = false
+                while (n * step < outEnd - 0.5) {
                     coroutineContext.ensureActive()
-                    val f = grabber.grabImage() ?: break
-                    val srcMs = grabber.timestamp / 1000
-                    if (srcMs < seg.sourceStartMs) continue
-                    if (srcMs >= seg.sourceEndMs) break
-                    val outMs = mapper.segmentOutputStarts[si] + (srcMs - seg.sourceStartMs)
-                    if (outMs - lastOut < minStepMs - 1) continue
-                    lastOut = outMs.toDouble()
-                    val src = conv.convert(f) ?: continue
-                    val img = ImageOps.fit(src, rotation, w, h, ExportMath.zoom(project, outMs, total))
+                    val outMs = n * step
+                    val desired = seg.sourceStartMs + (outMs - outStart)
+                    while (!eos) {
+                        if (pending == null) {
+                            val f = grabber.grabImage()
+                            if (f == null) { eos = true; break }
+                            pendingMs = grabber.timestamp / 1000.0
+                            pending = conv.convert(f)?.let { copyOf(it) } ?: continue
+                        }
+                        if (pendingMs <= desired + step / 2) { held = pending; pending = null } else break
+                    }
+                    val src = held ?: pending ?: break
+                    val om = outMs.toLong()
+                    val img = ImageOps.fit(src, rotation, w, h, ExportMath.zoom(project, om, total))
                     ImageOps.applyColor(img, project.filters, 1f)
                     if (frames.hasContent) {
-                        val (bmp, changed) = frames.render(outMs)
+                        val (bmp, changed) = frames.render(om)
                         if (changed || overlay == null) overlay = bmp.toAwtImage()
                         val g = img.createGraphics()
                         g.composite = AlphaComposite.SrcOver
                         g.drawImage(overlay, 0, 0, null)
                         g.dispose()
                     }
-                    val fade = ExportMath.fadeFactor(project, outMs, total)
+                    val fade = ExportMath.fadeFactor(project, om, total)
                     if (fade < 1f) ImageOps.applyColor(img, il.reelcut.app.model.ColorFilters(), fade)
-                    rec.timestamp = outMs * 1000
-                    rec.record(conv.convert(img))
-                    writeAudioUntil(outMs + 200)
-                    progress("מייצא… ${(outMs * 100 / total)}%", (outMs.toFloat() / total) * 0.98f)
+                    rec.record(conv.convert(img)) // sequential frames at a fixed rate = continuous PTS
+                    n++
+                    writeAudioUntil((n * step).toLong() + 200)
+                    progress("מייצא… ${(om * 100 / total)}%", (om.toFloat() / total) * 0.98f)
                 }
             }
             writeAudioUntil(total)

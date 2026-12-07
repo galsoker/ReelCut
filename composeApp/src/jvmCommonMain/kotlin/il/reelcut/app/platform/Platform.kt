@@ -55,6 +55,8 @@ interface MediaIO {
     /** Saves one frame as JPEG (draft card picture). */
     fun writeThumbnail(video: File, atMs: Long, out: File)
     fun loadImage(file: File): ImageBitmap?
+    /** Saves the frame closest to [atMs] (exact, not the nearest keyframe) as JPEG, short side [shortSide]. */
+    fun writeFrame(video: File, atMs: Long, shortSide: Int, out: File) = writeThumbnail(video, atMs, out)
     /**
      * Writes frames of [file] from 0 to [maxMs] at [fps] as JPEG (f_00000.jpg …) into [outDir],
      * scaled so the short side is [shortSide]. Returns the number of frames written.

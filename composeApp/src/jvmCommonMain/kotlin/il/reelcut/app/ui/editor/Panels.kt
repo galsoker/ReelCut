@@ -123,6 +123,7 @@ fun FiltersPanel(c: EditorController, p: Project) {
     CommitSlider("ניקוי גרעיניות", p.filters.denoise, 0f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.update { it.copy(filters = it.filters.copy(denoise = v)) } }
     CommitSlider("הבהרת צילום חשוך", p.filters.lowLight, 0f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.update { it.copy(filters = it.filters.copy(lowLight = v)) } }
     SectionTitle("תנועה ומעברים")
+    SwitchRow("מעבר חלק בחיתוכים (מומלץ)", p.motion.smoothCuts, "בלי קפיצה חדה בחיתוך באמצע תנועה") { b -> c.update { it.copy(motion = it.motion.copy(smoothCuts = b)) } }
     SwitchRow("כניסה מהשחור (Fade-in)", p.motion.fadeIn) { b -> c.update { it.copy(motion = it.motion.copy(fadeIn = b)) } }
     SwitchRow("יציאה לשחור (Fade-out)", p.motion.fadeOut) { b -> c.update { it.copy(motion = it.motion.copy(fadeOut = b)) } }
     SwitchRow("זום איטי עדין", p.motion.slowZoom, "התקרבות של 8% לאורך הסרטון") { b -> c.update { it.copy(motion = it.motion.copy(slowZoom = b)) } }
