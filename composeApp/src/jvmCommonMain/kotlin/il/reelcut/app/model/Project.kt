@@ -31,6 +31,8 @@ data class Project(
     val textLayers: List<TextLayer> = emptyList(),
     val voiceClips: List<VoiceClip> = emptyList(),
     val music: MusicTrack? = null,
+    /** More music clips on the timeline (each with its own position and length). */
+    val extraMusic: List<MusicTrack> = emptyList(),
     val originalVolume: Float = 1f,
     val duckingEnabled: Boolean = true,
     /** Original-audio gain while the voiceover speaks (0..1). */
@@ -42,6 +44,9 @@ data class Project(
 
     /** Style of one caption line: its own override, or the global style. */
     fun styleOf(line: CaptionLine): CaptionStyle = line.style ?: captionStyle
+
+    /** Main background track first, then the extra clips. */
+    val allMusic: List<MusicTrack> get() = listOfNotNull(music) + extraMusic
 }
 
 @Serializable
@@ -235,6 +240,8 @@ data class VoiceClip(
     val originalFileName: String? = null,
     val offsetMs: Long,
     val durationMs: Long,
+    /** Trim from the start of the file (after splitting or trimming on the timeline). */
+    val trimStartMs: Long = 0,
     val gain: Float = 1f,
     val label: String = "",
     /** Milliseconds removed by dead-air removal (0 = not processed). */
@@ -252,6 +259,11 @@ enum class MusicCategory(val label: String) {
 
 @Serializable
 data class MusicTrack(
+    val id: String = UUID.randomUUID().toString(),
+    /** Where the clip starts on the timeline (output time). */
+    val offsetMs: Long = 0,
+    /** Length on the timeline; null = until the video ends (loop) or the end of the trimmed track. */
+    val lengthMs: Long? = null,
     /** Built-in track id (see MusicLibrary) or null for a file the user imported. */
     val libraryId: String? = null,
     val title: String,

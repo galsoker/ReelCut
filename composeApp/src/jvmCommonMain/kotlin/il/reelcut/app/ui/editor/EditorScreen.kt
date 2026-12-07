@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -218,8 +219,9 @@ private fun CompactLayout(c: EditorController, p: Project, position: Long, tab: 
         TopBar(c, onBack, onExport)
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { VideoPreview(c, p, position) }
         Transport(c, p, position)
-        Timeline(c, p, position)
-        Column(Modifier.fillMaxWidth().height(250.dp).background(Surface1).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        MultiTrackTimeline(c, p, position, height = 176.dp)
+        TimelineActions(c, p)
+        Column(Modifier.fillMaxWidth().weight(0.8f, fill = true).heightIn(max = 230.dp).background(Surface1).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             Panel(c, p, position, tab)
         }
         NavigationBar(containerColor = Color(0xFF101015), tonalElevation = 0.dp) {
@@ -255,7 +257,8 @@ private fun WideLayout(c: EditorController, p: Project, position: Long, tab: Edi
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { VideoPreview(c, p, position) }
                 Transport(c, p, position)
-                Timeline(c, p, position, height = 130.dp)
+                MultiTrackTimeline(c, p, position, height = 220.dp)
+                TimelineActions(c, p)
                 Spacer(Modifier.height(8.dp))
             }
         }

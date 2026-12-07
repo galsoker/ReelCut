@@ -30,7 +30,7 @@ object AudioMixer {
         val out = File(projectDir, "background_mix.wav")
         val totalMs = project.outputDurationMs
         val voiceSpeech = ArrayList<LongRange>()
-        if (project.voiceClips.isEmpty() && project.music == null) {
+        if (project.voiceClips.isEmpty() && project.allMusic.isEmpty()) {
             out.delete(); return@withContext Mix(null, emptyList(), emptyList())
         }
         val buffer = FloatArray((totalMs * SAMPLE_RATE / 1000).toInt().coerceAtLeast(1))
@@ -38,11 +38,16 @@ object AudioMixer {
         for (clip in project.voiceClips) {
             val f = File(projectDir, clip.fileName)
             if (!f.exists()) continue
-            val wav = read48k(f)
+            val full = read48k(f)
+            val from = (clip.trimStartMs * SAMPLE_RATE / 1000).toInt().coerceIn(0, full.size)
+            val to = (from + clip.durationMs * SAMPLE_RATE / 1000).toInt().coerceIn(from, full.size)
+            val wav = full.copyOfRange(from, to)
             val start = (clip.offsetMs * SAMPLE_RATE / 1000).toInt()
+            val edge = minOf(SAMPLE_RATE / 100, wav.size / 2)   // 10 ms fades: no clicks at cut points
             for (i in wav.indices) {
                 val k = start + i
-                if (k in buffer.indices) buffer[k] += wav[i] * clip.gain
+                val fade = if (edge > 0) minOf(1f, i.toFloat() / edge, (wav.size - 1 - i).toFloat() / edge) else 1f
+                if (k in buffer.indices) buffer[k] += wav[i] * clip.gain * fade
             }
             VoiceActivity.detect(wav, SAMPLE_RATE).forEach { r ->
                 val a = r.first + clip.offsetMs
@@ -52,7 +57,7 @@ object AudioMixer {
         val voice = merge(voiceSpeech)
         val anySpeech = merge(voice + originalSpeech(project))
 
-        project.music?.let { m ->
+        for (m in project.allMusic) {
             val f = File(projectDir, m.fileName)
             if (f.exists()) addMusic(buffer, read48k(f), m, anySpeech, totalMs)
         }
@@ -88,10 +93,13 @@ object AudioMixer {
         val release = 1 - exp(-1.0 / (0.35 * 100)).toFloat()
         var duck = 1f
         var target = 1f
-        val end = if (m.loop) buffer.size else minOf(buffer.size, len)
+        val start = (m.offsetMs * SAMPLE_RATE / 1000).toInt().coerceAtLeast(0)
+        val room = (buffer.size - start).coerceAtLeast(0)
+        val wanted = m.lengthMs?.let { (it * SAMPLE_RATE / 1000).toInt() } ?: if (m.loop) room else len
+        val end = minOf(room, if (m.loop) wanted else minOf(wanted, len))
         for (i in 0 until end) {
             if (i % block == 0) {
-                val t = i * 1000L / SAMPLE_RATE
+                val t = (start + i) * 1000L / SAMPLE_RATE
                 target = if (m.autoDuck && speech.any { t in (it.first - 150)..(it.last + 250) }) m.duckLevel else 1f
                 duck += (target - duck) * (if (target < duck) attack else release)
             }
@@ -106,7 +114,7 @@ object AudioMixer {
                 if (posInLoop < seam && i >= len) g *= posInLoop.toFloat() / seam
                 if (posInLoop > len - seam) g *= (len - posInLoop).toFloat() / seam
             }
-            buffer[i] += src * g
+            buffer[start + i] += src * g
         }
     }
 

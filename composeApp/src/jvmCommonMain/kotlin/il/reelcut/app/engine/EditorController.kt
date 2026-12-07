@@ -146,7 +146,7 @@ class EditorController(val projectId: String, val models: ModelManager) {
             player.load(repo.videoFile(new), new.segments, position.value.coerceAtMost((new.outputDurationMs - 1).coerceAtLeast(0)))
         }
         if (old.filters != new.filters) player.setFilters(new.filters)
-        if (old.voiceClips != new.voiceClips || old.segments != new.segments || old.music != new.music ||
+        if (old.voiceClips != new.voiceClips || old.segments != new.segments || old.music != new.music || old.extraMusic != new.extraMusic ||
             (old.captions.isEmpty() != new.captions.isEmpty())) remix(new)
         scheduleSave()
     }
@@ -232,6 +232,7 @@ class EditorController(val projectId: String, val models: ModelManager) {
 
     /** Delete key: selected text layer, else selected clip. */
     fun deleteSelection() {
+        if (timelineSel.value != null) { deleteSelected(); return }
         val id = selectedLayerId.value
         if (id != null) deleteLayer(id) else deleteSegment()
     }
@@ -347,6 +348,9 @@ class EditorController(val projectId: String, val models: ModelManager) {
 
     /** Dragging a caption in the preview moves only that caption (default) or all of them. */
     val dragAllCaptions = MutableStateFlow(false)
+
+    /** Item selected on the multi-track timeline. */
+    val timelineSel = MutableStateFlow<TimelineSel?>(null)
 
     /** Drag one caption by (dx, dy) in 0..1 units, kept inside the safe zone. */
     fun moveCaption(id: String, dx: Float, dy: Float, recordUndo: Boolean = false) = update(recordUndo) { p ->
@@ -569,9 +573,9 @@ class EditorController(val projectId: String, val models: ModelManager) {
         scope.launch {
             _audioTask.value = TaskState.Running("מוסיף מוזיקה…", 0.5f)
             val cached = withContext(Dispatchers.Default) { MusicLibrary.renderToFile(spec, File(Platform.services.cacheDir, "music")) }
-            val target = File(projectDir, "music.wav")
+            val target = File(projectDir, "music_${System.currentTimeMillis()}.wav")
             withContext(Dispatchers.IO) { cached.copyTo(target, overwrite = true) }
-            update { it.copy(music = MusicTrack(libraryId = spec.id, title = spec.title, fileName = target.name, trackDurationMs = spec.durationMs)) }
+            addMusicTrack(MusicTrack(libraryId = spec.id, title = spec.title, fileName = target.name, trackDurationMs = spec.durationMs))
             _audioTask.value = TaskState.Idle
         }
     }
@@ -581,16 +585,25 @@ class EditorController(val projectId: String, val models: ModelManager) {
             _audioTask.value = TaskState.Running("מפענח מוזיקה…", 0.4f)
             try {
                 val pcm = Platform.services.media.decodeAudioMono(file, AudioMixer.SAMPLE_RATE)
-                val target = File(projectDir, "music.wav")
+                val target = File(projectDir, "music_${System.currentTimeMillis()}.wav")
                 withContext(Dispatchers.IO) { WavIO.write(target, pcm, AudioMixer.SAMPLE_RATE) }
-                update { it.copy(music = MusicTrack(title = file.nameWithoutExtension, fileName = target.name, trackDurationMs = pcm.size * 1000L / AudioMixer.SAMPLE_RATE)) }
+                addMusicTrack(MusicTrack(title = file.nameWithoutExtension, fileName = target.name, trackDurationMs = pcm.size * 1000L / AudioMixer.SAMPLE_RATE))
                 _audioTask.value = TaskState.Idle
             } catch (e: Exception) { _audioTask.value = TaskState.Error("לא ניתן לקרוא את הקובץ") }
         }
     }
 
     fun updateMusic(recordUndo: Boolean = true, t: (MusicTrack) -> MusicTrack) = update(recordUndo) { p -> p.music?.let { p.copy(music = t(it)) } ?: p }
-    fun removeMusic() = update { it.copy(music = null) }
+    fun removeMusic() = update { it.copy(music = it.extraMusic.firstOrNull()?.copy(offsetMs = 0, lengthMs = null, loop = true), extraMusic = it.extraMusic.drop(1)) }
+
+    /** First track becomes the background music; later ones are added at the playhead as separate clips. */
+    private fun addMusicTrack(t: MusicTrack) {
+        update { p ->
+            if (p.music == null) p.copy(music = t)
+            else p.copy(extraMusic = p.extraMusic + t.copy(offsetMs = position.value, loop = false))
+        }
+        if (_project.value?.extraMusic?.isNotEmpty() == true) say("נוספה רצועת מוזיקה במיקום הנוכחי. אפשר לגרור אותה בציר הזמן.")
+    }
 
     private fun remix(p: Project) {
         mixJob?.cancel()
