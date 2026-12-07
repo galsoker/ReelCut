@@ -136,7 +136,6 @@ fun VoicePanel(c: EditorController, p: Project) {
     val record by c.record.collectAsState()
     val denoise by c.denoiseVoice.collectAsState()
     val task by c.audioTask.collectAsState()
-    val sil by c.silenceSettings.collectAsState()
     val askMic = ui.rememberMicPermission { c.startRecording() }
     val pickAudio = ui.rememberFilePicker(listOf("audio/*", "video/*")) { f -> if (f != null) c.importVoice(f) }
 
@@ -163,12 +162,12 @@ fun VoicePanel(c: EditorController, p: Project) {
     if (p.duckingEnabled) CommitSlider("עוצמת המקור בזמן דיבור", p.duckLevel, 0f..0.8f, { "${(it * 100).roundToInt()}%" }) { v -> c.update { it.copy(duckLevel = v) } }
 
     // ---------------- dead-air removal
-    SectionTitle("הסרת קטעים מתים ורצף דיבור")
-    Text("מזהה שתיקות ארוכות, נשימות כבדות ורעש ריק, ומחבר את הדיבור ברצף עם מעבר רך (בלי קליקים).", color = TextDim, style = MaterialTheme.typography.labelSmall)
-    CommitSlider("להסיר שתיקות ארוכות מ-", sil.minSilenceMs.toFloat(), 200f..1500f, { "%.2f שנ'".format(it / 1000f) }) { v -> c.silenceSettings.value = sil.copy(minSilenceMs = v.roundToInt()) }
-    CommitSlider("מרווח נשימה טבעי שנשאר", sil.keepPaddingMs.toFloat(), 40f..300f, { "%.2f שנ'".format(it / 1000f) }) { v -> c.silenceSettings.value = sil.copy(keepPaddingMs = v.roundToInt()) }
-    CommitSlider("רגישות (נמוך = שומר דיבור שקט)", sil.sensitivityDb, 4f..20f, { "${it.roundToInt()} dB" }) { v -> c.silenceSettings.value = sil.copy(sensitivityDb = v) }
-    SwitchRow("להסיר גם נשימות כבדות", sil.removeBreaths) { c.silenceSettings.value = sil.copy(removeBreaths = it) }
+    SectionTitle("הסרת קטעים מתים")
+    Button(onClick = { c.removeDeadAir() }, enabled = task !is TaskState.Running, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+        Icon(Icons.Default.FastForward, null); Spacer(Modifier.width(6.dp)); Text("הסרת קטעים מתים (שתיקות + נשימות)")
+    }
+    Text(if (p.voiceClips.isNotEmpty()) "חל על כל קטעי הקול. הדיבור מתחבר ברצף עם מעבר רך, בלי קליקים."
+        else "אין קטעי קול, אז זה חל על הסרטון עצמו: השתיקות והנשימות נחתכות ממנו.", color = TextDim, style = MaterialTheme.typography.labelSmall)
     when (val t = task) {
         is TaskState.Running -> { Text(t.stage); LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) }
         is TaskState.Error -> Text(t.message, color = Accent)
@@ -188,7 +187,6 @@ fun VoicePanel(c: EditorController, p: Project) {
             }
             c.voiceWarning(clip)?.let { Text(it, color = Color(0xFFFF9500), style = MaterialTheme.typography.labelSmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                TextButton(onClick = { c.removeSilences(clip.id) }, enabled = task !is TaskState.Running) { Icon(Icons.Default.FastForward, null); Spacer(Modifier.width(4.dp)); Text("הסרת שתיקות") }
                 if (clip.originalFileName != null) TextButton(onClick = { c.restoreOriginalVoice(clip.id) }) { Icon(Icons.Default.Restore, null); Text("מקור") }
                 IconButton(onClick = { c.alignVoiceToStart(clip.id) }) { Icon(Icons.Default.VerticalAlignTop, "יישור להתחלת הסרטון") }
                 IconButton(onClick = { c.moveVoiceToPlayhead(clip.id) }) { Icon(Icons.Default.MyLocation, "הזזה למיקום הנוכחי") }

@@ -83,7 +83,8 @@ class EditorController(val projectId: String, val models: ModelManager) {
     val selectedCaptionId = MutableStateFlow<String?>(null)
     val showSafeZones = MutableStateFlow(true)
     val denoiseVoice = MutableStateFlow(true)
-    val silenceSettings = MutableStateFlow(SilenceRemover.Settings())
+    /** Fixed, automatic dead-air settings: silences > 0.35 s and heavy breaths go, 0.1 s of air stays. */
+    val silenceSettings = MutableStateFlow(SilenceRemover.Settings(minSilenceMs = 350, keepPaddingMs = 100, sensitivityDb = 10f, removeBreaths = true))
 
     private val _transcription = MutableStateFlow<TaskState>(TaskState.Idle)
     val transcription: StateFlow<TaskState> = _transcription.asStateFlow()
@@ -674,6 +675,32 @@ class EditorController(val projectId: String, val models: ModelManager) {
     }
 
     fun clearBackground() = update { it.copy(bgRemoval = null) }
+
+    /** One button: dead air (silences + breaths) out of every voice clip, or out of the video itself if there are none. */
+    fun removeDeadAir() {
+        val p = _project.value ?: return
+        if (p.voiceClips.isNotEmpty()) { p.voiceClips.forEach { removeSilences(it.id) }; return }
+        scope.launch {
+            _audioTask.value = TaskState.Running("מזהה שתיקות ונשימות בסרטון…", 0.2f)
+            try {
+                val pcm = withContext(Dispatchers.IO) { Platform.services.media.decodeAudioMono(repo.videoFile(p), AudioMixer.SAMPLE_RATE) }
+                val r = withContext(Dispatchers.Default) { SilenceRemover.process(pcm, AudioMixer.SAMPLE_RATE, silenceSettings.value) }
+                if (r.keptRanges.isEmpty()) { _audioTask.value = TaskState.Idle; say("לא נמצא דיבור בסרטון"); return@launch }
+                update { pr ->
+                    val segs = pr.segments.flatMap { seg ->
+                        r.keptRanges.mapNotNull { k ->
+                            val a = maxOf(seg.sourceStartMs, k.first); val b = minOf(seg.sourceEndMs, k.last)
+                            if (b - a >= 120) il.reelcut.app.model.Segment(sourceStartMs = a, sourceEndMs = b, zoom = seg.zoom) else null
+                        }
+                    }
+                    if (segs.isEmpty()) pr else pr.copy(segments = segs)
+                }
+                _audioTask.value = TaskState.Idle
+                say("הוסרו %.1f שנ' של שתיקות ונשימות מהסרטון. אפשר לבטל עם ↶".format(r.removedMs / 1000.0))
+            } catch (e: CancellationException) { throw e
+            } catch (e: Throwable) { _audioTask.value = TaskState.Error("ההסרה נכשלה: ${e.message}") }
+        }
+    }
 
     /** Dead-air removal: cuts long silences/breaths and joins speech with crossfades. Re-runnable, restorable. */
     fun removeSilences(clipId: String) {
