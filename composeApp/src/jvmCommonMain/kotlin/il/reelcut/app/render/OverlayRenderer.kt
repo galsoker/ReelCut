@@ -211,7 +211,7 @@ class OverlayRenderer {
         val maxW = (w * (CaptionStyle.SAFE_RIGHT - CaptionStyle.SAFE_LEFT)).toInt()
         val layout = measurer.measure(fill, style, constraints = Constraints(maxWidth = maxW))
         val lw = layout.size.width.toFloat(); val lh = layout.size.height.toFloat()
-        val cx = st.centerX() * w; val cy = st.centerY() * h
+        val cx = (line.posX ?: st.centerX()) * w; val cy = (line.posY ?: st.centerY()) * h
         val pop = if (st.popIn) backOut(((sourceMs - shown.startMs) / 240f).coerceIn(0f, 1f)) else 1f
         captionBounds = Rect(cx - lw / 2 - sizePx * 0.3f, cy - lh / 2 - sizePx * 0.3f, cx + lw / 2 + sizePx * 0.3f, cy + lh / 2 + sizePx * 0.3f)
         captionHit = CaptionHit(line.id, layout, Offset(cx - lw / 2, cy - lh / 2),

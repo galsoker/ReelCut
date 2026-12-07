@@ -67,6 +67,9 @@ data class CaptionLine(
     val words: List<CaptionWord> = emptyList(),
     /** Per-line override; null = use the project's global caption style. */
     val style: CaptionStyle? = null,
+    /** Own position (0..1 centre) after dragging just this caption; null = follow the style's position. */
+    val posX: Float? = null,
+    val posY: Float? = null,
 )
 
 /** The five caption looks. Each is a starting point; every field can then be changed. */

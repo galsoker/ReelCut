@@ -27,6 +27,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -261,11 +263,12 @@ class EditorController(val projectId: String, val models: ModelManager) {
             val ticker = launch { while (true) { delay(1000); _transcribeSeconds.value++ } }
             try {
                 val onProg: (String, Float) -> Unit = { stage, prog -> _transcription.value = TaskState.Running(stage, prog) }
-                val lines = if (fast) Transcriber.transcribeFast(repo.videoFile(p), model, onProg)
+                val raw = if (fast) Transcriber.transcribeFast(repo.videoFile(p), model, onProg)
                 else Transcriber.transcribe(repo.videoFile(p), model, language, false, onProg)
+                val (lines, fixes) = il.reelcut.app.subtitles.PersonalDictionary.apply(raw)
                 update { it.copy(captions = lines, captionsEnabled = true) }
                 _transcription.value = TaskState.Idle
-                say(if (lines.isEmpty()) "לא זוהה דיבור בסרטון" else "נוצרו ${lines.size} שורות כתוביות תוך ${_transcribeSeconds.value} שנ'. אפשר לערוך כל שורה.")
+                say(if (lines.isEmpty()) "לא זוהה דיבור בסרטון" else "נוצרו ${lines.size} שורות תוך ${_transcribeSeconds.value} שנ'" + (if (fixes > 0) " • $fixes תיקונים מהמילון האישי" else "") + ". לחיצה כפולה על מילה מתקנת אותה.")
             } catch (e: CancellationException) { throw e
             } catch (e: OutOfMemoryError) { Transcriber.release(); _transcription.value = TaskState.Error("אין מספיק זיכרון. סגרו אפליקציות אחרות ונסו שוב.")
             } catch (e: Throwable) { Transcriber.release(); _transcription.value = TaskState.Error("התמלול נכשל: ${e.message ?: e::class.simpleName}")
@@ -283,11 +286,12 @@ class EditorController(val projectId: String, val models: ModelManager) {
     }
 
     /** Replace one word (double tap on the preview). Several words share the old word's time; empty deletes it. */
-    fun editCaptionWord(id: String, index: Int, newText: String, everywhere: Boolean = false) {
+    fun editCaptionWord(id: String, index: Int, newText: String, everywhere: Boolean = false, remember: Boolean = true) {
         val p0 = _project.value ?: return
         val line = p0.captions.firstOrNull { it.id == id } ?: return
         if (index < 0 || index >= line.words.size) { setCaptionText(id, newText); return }
         val old = line.words[index].text
+        if (remember && newText.isNotBlank()) il.reelcut.app.subtitles.PersonalDictionary.learn(old, newText)
         val parts = newText.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         fun replaceIn(c: CaptionLine, at: Int): CaptionLine? {
             val w = c.words[at]
@@ -320,14 +324,44 @@ class EditorController(val projectId: String, val models: ModelManager) {
         p.copy(captions = p.captions.map { c -> if (c.id != id) c else c.shift(deltaMs) }.sortedBy { it.startMs })
     }
 
-    fun setCaptionEdges(id: String, startDelta: Long, endDelta: Long) = update { p ->
+    fun setCaptionEdges(id: String, startDelta: Long, endDelta: Long) {
+        val c = _project.value?.captions?.firstOrNull { it.id == id } ?: return
+        retimeCaption(id, c.startMs + startDelta, c.endMs + endDelta)
+    }
+
+    /** New start/end for one caption; word times are stretched proportionally (keeps karaoke timing). */
+    fun retimeCaption(id: String, newStart: Long, newEnd: Long, recordUndo: Boolean = true) = update(recordUndo) { p ->
         p.copy(captions = p.captions.map { c ->
             if (c.id != id) c else {
-                val s = (c.startMs + startDelta).coerceAtLeast(0); val e = (c.endMs + endDelta).coerceAtLeast(s + 200)
-                c.copy(startMs = s, endMs = e, words = SubtitleIO.spread(c.text, s, e))
+                val s = newStart.coerceAtLeast(0); val e = newEnd.coerceAtLeast(s + 200)
+                val oldLen = (c.endMs - c.startMs).coerceAtLeast(1)
+                fun map(t: Long) = s + (t - c.startMs).coerceIn(0, oldLen) * (e - s) / oldLen
+                c.copy(startMs = s, endMs = e, words = if (c.words.isEmpty()) SubtitleIO.spread(c.text, s, e) else c.words.map { w -> w.copy(startMs = map(w.startMs), endMs = map(w.endMs)) })
             }
         }.sortedBy { it.startMs })
     }
+
+    /** Caption on screen now starts / ends exactly at the playhead. */
+    fun captionStartHere(id: String) { val c = _project.value?.captions?.firstOrNull { it.id == id } ?: return; retimeCaption(id, sourcePosition(), c.endMs) }
+    fun captionEndHere(id: String) { val c = _project.value?.captions?.firstOrNull { it.id == id } ?: return; retimeCaption(id, c.startMs, sourcePosition()) }
+
+    /** Dragging a caption in the preview moves only that caption (default) or all of them. */
+    val dragAllCaptions = MutableStateFlow(false)
+
+    /** Drag one caption by (dx, dy) in 0..1 units, kept inside the safe zone. */
+    fun moveCaption(id: String, dx: Float, dy: Float, recordUndo: Boolean = false) = update(recordUndo) { p ->
+        p.copy(captions = p.captions.map { c ->
+            if (c.id != id) c else {
+                val st = p.styleOf(c)
+                c.copy(
+                    posX = ((c.posX ?: st.centerX()) + dx).coerceIn(CaptionStyle.SAFE_LEFT + 0.12f, CaptionStyle.SAFE_RIGHT - 0.12f),
+                    posY = ((c.posY ?: st.centerY()) + dy).coerceIn(CaptionStyle.SAFE_TOP + 0.04f, CaptionStyle.SAFE_BOTTOM - 0.04f),
+                )
+            }
+        })
+    }
+
+    fun resetCaptionPosition(id: String) = update { p -> p.copy(captions = p.captions.map { if (it.id == id) it.copy(posX = null, posY = null) else it }) }
 
     /** Moves ALL captions earlier/later (fixes a constant sync offset). */
     fun shiftAllCaptions(deltaMs: Long) = update { p -> p.copy(captions = p.captions.map { it.shift(deltaMs) }) }
@@ -567,7 +601,89 @@ class EditorController(val projectId: String, val models: ModelManager) {
         }
     }
 
+    // ------------------------------------------------------------------ filler words
+
+    /** Counts hesitation words in the captions ("אממ", "אה", um…); with [soft] also "כאילו", "בעצם", "נגיד". */
+    fun countFillers(soft: Boolean): Int = _project.value?.captions?.sumOf { l -> l.words.count { isFiller(it.text, soft) } } ?: 0
+
+    private fun isFiller(word: String, soft: Boolean): Boolean {
+        val k = il.reelcut.app.subtitles.PersonalDictionary.key(word).lowercase()
+        if (k.isEmpty()) return false
+        if (HESITATION.matches(k)) return true
+        return soft && k in SOFT_FILLERS
+    }
+
+    /** Cuts every filler word out of the video (source ranges) and out of the captions. One undo step. */
+    fun removeFillers(soft: Boolean) {
+        val p = _project.value ?: return
+        val ranges = p.captions.flatMap { l -> l.words.filter { isFiller(it.text, soft) }.map { (it.startMs - 30).coerceAtLeast(0) to it.endMs + 30 } }
+            .sortedBy { it.first }
+            .fold(mutableListOf<Pair<Long, Long>>()) { acc, r -> if (acc.isNotEmpty() && r.first <= acc.last().second) acc[acc.lastIndex] = acc.last().first to maxOf(acc.last().second, r.second) else acc += r; acc }
+        if (ranges.isEmpty()) { say("לא נמצאו מילות מילוי"); return }
+        val count = countFillers(soft)
+        update { pr ->
+            val segs = pr.segments.flatMap { seg ->
+                var pieces = listOf(seg.sourceStartMs to seg.sourceEndMs)
+                for ((a, b) in ranges) pieces = pieces.flatMap { (s0, e0) ->
+                    if (b <= s0 || a >= e0) listOf(s0 to e0) else listOf(s0 to a, b to e0).filter { it.second - it.first >= 80 }
+                }
+                pieces.mapIndexed { i, (s0, e0) -> if (i == 0) seg.copy(sourceStartMs = s0, sourceEndMs = e0) else Segment(sourceStartMs = s0, sourceEndMs = e0) }
+            }
+            val caps = pr.captions.mapNotNull { l ->
+                if (l.words.isEmpty()) return@mapNotNull l
+                val ws = l.words.filterNot { isFiller(it.text, soft) }
+                when {
+                    ws.size == l.words.size -> l
+                    ws.isEmpty() -> null
+                    else -> l.copy(words = ws, text = ws.joinToString(" ") { it.text }, startMs = maxOf(l.startMs, ws.first().startMs), endMs = minOf(l.endMs, ws.last().endMs).coerceAtLeast(ws.first().startMs + 200))
+                }
+            }
+            if (segs.isEmpty()) pr else pr.copy(segments = segs, captions = caps)
+        }
+        say("הוסרו $count מילות מילוי מהסרטון ומהכתוביות. אפשר לבטל עם ↶")
+    }
+
     // ------------------------------------------------------------------ export
+
+    /** (current, total) while exporting several hook versions; null otherwise. */
+    val variantProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    private var variantJob: kotlinx.coroutines.Job? = null
+
+    /** The opening text (first text layer that starts in the first second), if there is one. */
+    fun hookText(p: Project): String? = p.textLayers.filter { it.startMs < 1000 }.minByOrNull { it.startMs }?.text
+
+    /** Exports one video per hook text (A/B testing in Meta/TikTok). The project itself is not changed. */
+    fun exportVariants(settings: ExportSettings, hooks: List<String>) {
+        val p = _project.value ?: return
+        val clean = hooks.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.size < 2) { export(settings); return }
+        player.pause()
+        variantJob?.cancel()
+        variantJob = scope.launch {
+            saveJob?.cancel()
+            val hookId = p.textLayers.filter { it.startMs < 1000 }.minByOrNull { it.startMs }?.id
+            try {
+                for ((i, h) in clean.withIndex()) {
+                    variantProgress.value = i + 1 to clean.size
+                    val v = if (hookId != null) p.copy(textLayers = p.textLayers.map { if (it.id == hookId) it.copy(text = h) else it })
+                    else p.copy(textLayers = p.textLayers + TextLayer(
+                        text = h, startMs = 0, endMs = minOf(3000L, p.outputDurationMs), y = 0.22f, sizeFraction = 0.055f,
+                        background = il.reelcut.app.model.TextBackground.ROUNDED, backgroundColor = 0xF2FFFFFF.toInt(), color = 0xFF111111.toInt(), shadow = false,
+                    ))
+                    repo.save(v)
+                    il.reelcut.app.platform.ExportState.reset()
+                    Platform.services.exporter.start(p.id, settings)
+                    val end = il.reelcut.app.platform.ExportState.status.first { it is il.reelcut.app.platform.ExportStatus.Done || it is il.reelcut.app.platform.ExportStatus.Failed }
+                    if (end is il.reelcut.app.platform.ExportStatus.Failed) break
+                }
+            } finally {
+                withContext(NonCancellable) { repo.save(_project.value ?: p) }
+                variantProgress.value = null
+            }
+        }
+    }
+
+    fun cancelVariants() { variantJob?.cancel(); Platform.services.exporter.cancel() }
 
     fun export(settings: ExportSettings) {
         val p = _project.value ?: return
@@ -593,3 +709,6 @@ class EditorController(val projectId: String, val models: ModelManager) {
         fun release(projectId: String) { open.remove(projectId)?.close() }
     }
 }
+
+private val HESITATION = Regex("^(א+ה*|א+מ+|א+ם{2,}|ה+מ+|א+הה+|u+m+|u+h+|e+r+m+|h+m+|a+h+)$")
+private val SOFT_FILLERS = setOf("כאילו", "בעצם", "נגיד", "יעני", "like")

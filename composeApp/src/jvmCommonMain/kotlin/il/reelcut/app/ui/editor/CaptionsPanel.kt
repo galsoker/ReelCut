@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -129,7 +130,12 @@ fun CaptionsPanel(c: EditorController, p: Project) {
         }
     }
 
-    if (p.captions.isNotEmpty()) Text("טיפ: לחיצה כפולה על מילה בתצוגה מתקנת אותה", color = TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+    if (p.captions.isNotEmpty()) {
+        Text("טיפ: לחיצה כפולה על מילה בתצוגה מתקנת אותה. גרירה מזיזה את הכתובית.", color = TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+        CurrentCaptionCard(c, p, position)
+    }
+    DictionaryCard()
+    if (p.captions.isNotEmpty()) FillerCard(c, p)
 
     // ---------------- import / export
     FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -250,4 +256,73 @@ private fun CaptionEditDialog(c: EditorController, line: CaptionLine, isLast: Bo
         confirmButton = { TextButton(onClick = { save(); onClose() }) { Text("שמירה") } },
         dismissButton = { TextButton(onClick = onClose) { Text("ביטול") } },
     )
+}
+
+
+/** The caption on screen right now: retime it to the playhead or nudge it, reset its own position. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CurrentCaptionCard(c: EditorController, p: Project, position: Long) {
+    val dragAll by c.dragAllCaptions.collectAsState()
+    val src = c.sourcePosition(position)
+    val line = p.captions.firstOrNull { src >= it.startMs && src < it.endMs }
+        ?: p.captions.minByOrNull { minOf(kotlin.math.abs(it.startMs - src), kotlin.math.abs(it.endMs - src)) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Surface2).padding(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("גרירה מזיזה את כל הכתוביות", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            Switch(dragAll, { c.dragAllCaptions.value = it })
+        }
+        if (line == null) return@Column
+        val onScreen = src >= line.startMs && src < line.endMs
+        Text(if (onScreen) "הכתובית שמוצגת עכשיו" else "הכתובית הקרובה", style = MaterialTheme.typography.labelMedium, color = TextDim)
+        Text(line.text, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
+        Text("${formatTime(line.startMs)} – ${formatTime(line.endMs)}", style = MaterialTheme.typography.bodySmall, color = TextDim)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            TextButton(onClick = { c.captionStartHere(line.id) }) { Text("תתחיל כאן") }
+            TextButton(onClick = { c.captionEndHere(line.id) }) { Text("תסתיים כאן") }
+            TextButton(onClick = { c.shiftCaption(line.id, -100) }) { Text("הקדמה 0.1") }
+            TextButton(onClick = { c.shiftCaption(line.id, 100) }) { Text("איחור 0.1") }
+            TextButton(onClick = { c.setCaptionEdges(line.id, 0, -100) }) { Text("קיצור") }
+            TextButton(onClick = { c.setCaptionEdges(line.id, 0, 100) }) { Text("הארכה") }
+            if (line.posX != null) TextButton(onClick = { c.resetCaptionPosition(line.id) }) { Text("החזרה למיקום הרגיל") }
+        }
+    }
+}
+
+
+/** Personal dictionary: corrections learned from double-tap fixes, applied to each new transcription. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DictionaryCard() {
+    val entries by il.reelcut.app.subtitles.PersonalDictionary.entries.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { il.reelcut.app.subtitles.PersonalDictionary.load() } }
+    var open by remember { mutableStateOf(false) }
+    if (entries.isEmpty()) return
+    TextButton(onClick = { open = !open }) { Text("מילון אישי (${entries.size} תיקונים)" + if (open) " ▲" else " ▼") }
+    if (open) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        entries.forEach { (wrong, right) ->
+            Row(Modifier.clip(RoundedCornerShape(50)).background(Surface2).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("$wrong ← $right", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { il.reelcut.app.subtitles.PersonalDictionary.forget(wrong) }) { Text("✕", color = Accent) }
+            }
+        }
+    }
+}
+
+
+/** One tap: cut "אממ", "אה"… out of the video and the captions. */
+@Composable
+private fun FillerCard(c: EditorController, p: Project) {
+    var soft by remember { mutableStateOf(false) }
+    val n = remember(p.captions, soft) { c.countFillers(soft) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Surface2).padding(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("גם \"כאילו\", \"בעצם\", \"נגיד\"", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            Switch(soft, { soft = it })
+        }
+        OutlinedButton(onClick = { c.removeFillers(soft) }, enabled = n > 0, modifier = Modifier.fillMaxWidth()) {
+            Text(if (n > 0) "הסרת $n מילות מילוי מהסרטון" else "אין מילות מילוי")
+        }
+        Text("חותך את הקטעים מהווידאו ומהכתוביות. אפשר לבטל.", color = TextDim, style = MaterialTheme.typography.labelSmall)
+    }
 }

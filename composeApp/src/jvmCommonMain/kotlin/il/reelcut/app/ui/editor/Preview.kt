@@ -86,6 +86,7 @@ fun VideoPreview(c: EditorController, project: Project, position: Long) {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val hitLayer = currentProject.textLayers.reversed().firstOrNull { l -> renderer.layerBounds[l.id]?.contains(down.position) == true }?.id
                     val hitCaption = hitLayer == null && renderer.captionBounds?.contains(down.position) == true
+                    val hitLineId = if (hitCaption) renderer.captionHit?.lineId else null
                     if (hitLayer != null) c.selectedLayerId.value = hitLayer
                     val target = hitLayer ?: currentSelected
                     var moved = false
@@ -99,13 +100,15 @@ fun VideoPreview(c: EditorController, project: Project, position: Long) {
                         val w = size.width.toFloat(); val h = size.height.toFloat()
                         if (hitCaption) {
                             if (!checkpointed) { c.checkpoint(); checkpointed = true }
-                            c.updateStyle(recordUndo = false) { st ->
+                            val move: (CaptionStyle) -> CaptionStyle = { st ->
                                 val base = if (st.anchor == CaptionAnchor.FREE) st else st.copy(anchor = CaptionAnchor.FREE, x = st.centerX(), y = st.centerY())
                                 base.copy(
                                     x = (base.x + pan.x / w).coerceIn(CaptionStyle.SAFE_LEFT + 0.12f, CaptionStyle.SAFE_RIGHT - 0.12f),
                                     y = (base.y + pan.y / h).coerceIn(CaptionStyle.SAFE_TOP + 0.04f, CaptionStyle.SAFE_BOTTOM - 0.04f),
                                 )
                             }
+                            if (hitLineId != null && !c.dragAllCaptions.value) c.moveCaption(hitLineId, pan.x / w, pan.y / h)
+                            else c.updateStyle(recordUndo = false, transform = move)
                             event.changes.forEach { it.consume() }
                         } else if (target != null && (hitLayer != null || event.changes.size > 1)) {
                             if (!checkpointed) { c.checkpoint(); checkpointed = true }
@@ -158,6 +161,7 @@ private fun WordEditDialog(c: EditorController, line: il.reelcut.app.model.Capti
     val original = if (index in line.words.indices) line.words[index].text else line.text
     var text by remember(line.id, index) { mutableStateOf(original) }
     var everywhere by remember { mutableStateOf(false) }
+    var learn by remember { mutableStateOf(true) }
     val repeats = if (index < 0) 0 else c.project.value?.captions?.sumOf { l -> l.words.count { it.text == original } }?.minus(1) ?: 0
     AlertDialog(
         onDismissRequest = onClose,
@@ -173,13 +177,17 @@ private fun WordEditDialog(c: EditorController, line: il.reelcut.app.model.Capti
                 Spacer(Modifier.height(8.dp))
                 AppTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = index >= 0)
                 Text("רווח מפצל למילים נפרדות. שדה ריק מוחק את המילה.", style = MaterialTheme.typography.labelSmall)
+                if (index >= 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(learn, { learn = it })
+                    Text("לזכור לתמלולים הבאים")
+                }
                 if (repeats > 0) Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(everywhere, { everywhere = it })
                     Text("לתקן בכל המקומות ($repeats נוספים)")
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { if (text != original || everywhere) c.editCaptionWord(line.id, index, text, everywhere); onClose() }) { Text("שמירה") } },
+        confirmButton = { TextButton(onClick = { if (text != original || everywhere) c.editCaptionWord(line.id, index, text, everywhere, learn); onClose() }) { Text("שמירה") } },
         dismissButton = { TextButton(onClick = onClose) { Text("ביטול") } },
     )
 }
