@@ -114,6 +114,7 @@ object ExportEngine {
         bitrate: Int,
         onProgress: (String, Float) -> Unit,
     ) = coroutineScope {
+        il.reelcut.app.android.ExoPreviewPlayer.pauseAllBackgroundWork()
         lateinit var transformer: Transformer
         val poll = launch {
             val holder = ProgressHolder()
