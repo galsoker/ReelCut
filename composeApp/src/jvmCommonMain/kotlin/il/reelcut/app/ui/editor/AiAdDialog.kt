@@ -119,6 +119,7 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
     var cutFillers by remember { mutableStateOf(true) }
     var cutRetakes by remember { mutableStateOf(true) }
     var punchIn by remember { mutableStateOf(true) }
+    var cleanVoice by remember { mutableStateOf(true) }
 
     LaunchedEffect(voices) { if (voiceId == null) voiceId = voices.lastOrNull()?.id }
     val voice = voices.firstOrNull { it.id == voiceId }
@@ -185,6 +186,7 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
                     ToggleRow("חיתוך \"אממ\", היסוסים וגמגומים", cutFillers) { cutFillers = it }
                     ToggleRow("חיתוך משפטים שהתחילו מחדש", cutRetakes) { cutRetakes = it }
                     ToggleRow("זום קפיצה (רחב ↔ קרוב כל 2.5–4 שנ')", punchIn) { punchIn = it }
+                    ToggleRow("ניקוי רעשים מהקול (AI)", cleanVoice) { cleanVoice = it }
                     Section("הנחיות חופשיות (לא חובה)")
                     AppTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = "למשל: קצב מהיר / בלי מוזיקה / כתוביות למעלה / הוק: …", singleLine = false)
                 }
@@ -298,7 +300,7 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
                         scope.launch {
                             stage = "מתחיל…" to 0f
                             try {
-                                if (mode == 1) c.buildUgc(UgcOptions(bRolls.toList(), preset, cutSilence, cutFillers = cutFillers, cutRetakes = cutRetakes, punchIn = punchIn,
+                                if (mode == 1) c.buildUgc(UgcOptions(bRolls.toList(), preset, cutSilence, cutFillers = cutFillers, cutRetakes = cutRetakes, punchIn = punchIn, cleanVoice = cleanVoice,
                                     music = music, musicVolume = musicVol, hook = hook, prompt = prompt)) { s, f -> stage = s to f }
                                 else c.buildAiAd(AdOptions(voice, tighten, mute, preset, music, musicVol, hook, cta, trimVideo)) { s, f -> stage = s to f }
                                 done = true

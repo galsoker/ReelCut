@@ -19,6 +19,9 @@ object WhisperLib {
         WhisperLoader.load()
     }
 
+    /** RNNoise noise suppression on 48 kHz mono audio (mix 1 = fully cleaned). */
+    external fun rnnoise(samples: FloatArray, mix: Float): FloatArray
+
     external fun initContext(modelPath: String, dtw: Boolean): Long
     external fun freeContext(ptr: Long)
     external fun requestAbort(ptr: Long)

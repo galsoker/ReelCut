@@ -26,7 +26,22 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(whisper)
 
+
+# ---- RNNoise (xiph, BSD-3) for speech noise suppression; v0.1.1 ships its trained model in the sources ----
+FetchContent_Declare(rnnoise URL https://github.com/xiph/rnnoise/archive/refs/tags/v0.1.1.tar.gz)
+FetchContent_GetProperties(rnnoise)
+if(NOT rnnoise_POPULATED)
+    FetchContent_Populate(rnnoise)
+endif()
+add_library(rnnoise STATIC
+    ${rnnoise_SOURCE_DIR}/src/denoise.c ${rnnoise_SOURCE_DIR}/src/rnn.c ${rnnoise_SOURCE_DIR}/src/rnn_data.c
+    ${rnnoise_SOURCE_DIR}/src/pitch.c ${rnnoise_SOURCE_DIR}/src/kiss_fft.c ${rnnoise_SOURCE_DIR}/src/celt_lpc.c)
+target_include_directories(rnnoise PUBLIC ${rnnoise_SOURCE_DIR}/include PRIVATE ${rnnoise_SOURCE_DIR}/src)
+if(NOT MSVC)
+    target_link_libraries(rnnoise PRIVATE m)
+endif()
+
 add_library(whisper_jni SHARED ../whisper_jni.cpp)
-target_link_libraries(whisper_jni PRIVATE whisper android log)
+target_link_libraries(whisper_jni PRIVATE whisper rnnoise android log)
 # Google Play requires 16 KB page alignment for native libraries (Android 15+ devices).
 target_link_options(whisper_jni PRIVATE "-Wl,-z,max-page-size=16384")

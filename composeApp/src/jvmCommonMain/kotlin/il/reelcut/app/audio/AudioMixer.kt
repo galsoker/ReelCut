@@ -30,7 +30,7 @@ object AudioMixer {
         val out = File(projectDir, "background_mix.wav")
         val totalMs = project.outputDurationMs
         val voiceSpeech = ArrayList<LongRange>()
-        if (project.voiceClips.isEmpty() && project.allMusic.isEmpty()) {
+        if (project.voiceClips.isEmpty() && project.allMusic.isEmpty() && project.cleanedAudio == null) {
             out.delete(); return@withContext Mix(null, emptyList(), emptyList())
         }
         val buffer = FloatArray((totalMs * SAMPLE_RATE / 1000).toInt().coerceAtLeast(1))
@@ -56,6 +56,28 @@ object AudioMixer {
         }
         val voice = merge(voiceSpeech)
         val anySpeech = merge(voice + originalSpeech(project))
+
+        // Cleaned original sound replaces the video's own audio: copied clip by clip (source → output time).
+        project.cleanedAudio?.let { name ->
+            val f = File(projectDir, name)
+            if (f.exists()) {
+                val src = read48k(f)
+                var outPos = 0L
+                for (seg in project.segments) {
+                    val a = (seg.sourceStartMs * SAMPLE_RATE / 1000).toInt(); val b = (seg.sourceEndMs * SAMPLE_RATE / 1000).toInt().coerceAtMost(src.size)
+                    val o = (outPos * SAMPLE_RATE / 1000).toInt()
+                    val edge = SAMPLE_RATE / 200   // 5 ms crossfade at cuts
+                    for (i in 0 until (b - a).coerceAtLeast(0)) {
+                        val k = o + i
+                        if (k !in buffer.indices) break
+                        val fade = minOf(1f, i.toFloat() / edge, (b - a - 1 - i).toFloat() / edge)
+                        val g = baseOriginalGain(project, voice, k * 1000L / SAMPLE_RATE)
+                        buffer[k] += src[a + i] * g * fade
+                    }
+                    outPos += seg.durationMs
+                }
+            }
+        }
 
         for (m in project.allMusic) {
             val f = File(projectDir, m.fileName)
@@ -119,7 +141,10 @@ object AudioMixer {
     }
 
     /** Gain for the ORIGINAL video audio at an output time: user volume × ducking under the voiceover. */
-    fun originalGain(project: Project, voiceSpeech: List<LongRange>, outputMs: Long): Float {
+    fun originalGain(project: Project, voiceSpeech: List<LongRange>, outputMs: Long): Float =
+        if (project.cleanedAudio != null) 0f else baseOriginalGain(project, voiceSpeech, outputMs)
+
+    private fun baseOriginalGain(project: Project, voiceSpeech: List<LongRange>, outputMs: Long): Float {
         val base = project.originalVolume
         if (!project.duckingEnabled || voiceSpeech.isEmpty()) return base
         val speaking = voiceSpeech.any { outputMs in (it.first - 120)..(it.last + 120) }

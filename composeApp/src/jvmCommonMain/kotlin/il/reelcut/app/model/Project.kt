@@ -35,6 +35,10 @@ data class Project(
     val extraMusic: List<MusicTrack> = emptyList(),
     /** B-roll cutaways over the main video. */
     val bRolls: List<BRoll> = emptyList(),
+    /** Cleaned copy of the video's own sound (48 kHz WAV, source time) that replaces it; null = original. */
+    val cleanedAudio: String? = null,
+    /** What was done to it, e.g. "ניקוי רעשים + הסרת הד". */
+    val cleanedLabel: String? = null,
     val originalVolume: Float = 1f,
     val duckingEnabled: Boolean = true,
     /** Original-audio gain while the voiceover speaks (0..1). */

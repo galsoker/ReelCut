@@ -42,6 +42,8 @@ data class UgcOptions(
     val cutFillers: Boolean = true,
     val cutRetakes: Boolean = true,
     val punchIn: Boolean = true,
+    /** Clean the talking head's sound (RNNoise) before editing. */
+    val cleanVoice: Boolean = true,
     val music: MusicSynth.Spec? = MusicLibrary.tracks.first(),
     val musicVolume: Float = 0.1f,
     val hook: String = "",
@@ -63,6 +65,7 @@ fun parseUgcPrompt(prompt: String, base: UgcOptions): UgcOptions {
             "כתוביות באמצע" in l || "כתוביות גדולות" in l -> o = o.copy(captionPreset = CaptionPreset.UGC_UNBOX)
             "קצב מהיר" in l -> o = o.copy(silenceMs = 250, keepMs = 70)
             "קצב רגוע" in l -> o = o.copy(silenceMs = 600, keepMs = 150)
+            "בלי ניקוי" in l -> o = o.copy(cleanVoice = false)
         }
     }
     return o
@@ -124,6 +127,14 @@ suspend fun EditorController.buildUgc(raw: UgcOptions, onStage: (String, Float) 
         }
     }
     var p = p0.copy(segments = segs)
+    if (opt.cleanVoice) {
+        onStage("מנקה רעשים מהקול…", 0.5f)
+        val raw48 = withContext(Dispatchers.IO) { Platform.services.media.decodeAudioMono(repo.videoFile(p0), il.reelcut.app.audio.AudioMixer.SAMPLE_RATE) }
+        val clean = withContext(Dispatchers.Default) { il.reelcut.app.audio.AudioCleaner.clean(raw48, setOf(il.reelcut.app.audio.AudioCleaner.Mode.NOISE)) }
+        val name = "clean_${System.currentTimeMillis()}.wav"
+        withContext(Dispatchers.IO) { il.reelcut.app.media.WavIO.write(File(dir, name), clean, il.reelcut.app.audio.AudioMixer.SAMPLE_RATE) }
+        p = p.copy(cleanedAudio = name, cleanedLabel = "ניקוי רעשים")
+    }
     val mapper = TimeMapper(segs)
 
     // 4. Captions from the words that survived, in the chosen UGC style

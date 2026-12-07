@@ -146,7 +146,7 @@ class EditorController(val projectId: String, val models: ModelManager) {
             player.load(repo.videoFile(new), new.segments, position.value.coerceAtMost((new.outputDurationMs - 1).coerceAtLeast(0)))
         }
         if (old.filters != new.filters) player.setFilters(new.filters)
-        if (old.voiceClips != new.voiceClips || old.segments != new.segments || old.music != new.music || old.extraMusic != new.extraMusic ||
+        if (old.voiceClips != new.voiceClips || old.segments != new.segments || old.music != new.music || old.extraMusic != new.extraMusic || old.cleanedAudio != new.cleanedAudio ||
             (old.captions.isEmpty() != new.captions.isEmpty())) remix(new)
         scheduleSave()
     }
@@ -610,7 +610,7 @@ class EditorController(val projectId: String, val models: ModelManager) {
         var samples = raw
         if (denoiseVoice.value) {
             _record.value = RecordState.Processing("מסנן רעשי רקע…")
-            samples = withContext(Dispatchers.Default) { Denoiser.process(raw) }
+            samples = withContext(Dispatchers.Default) { il.reelcut.app.audio.AudioCleaner.clean(raw, setOf(il.reelcut.app.audio.AudioCleaner.Mode.NOISE)) }
         }
         _record.value = RecordState.Processing("שומר…")
         val name = "voice_${System.currentTimeMillis()}.wav"
@@ -620,6 +620,28 @@ class EditorController(val projectId: String, val models: ModelManager) {
         _record.value = RecordState.Idle
         warnTimeline(clip)
     }
+
+    /** Cleans the video's own sound (noise / voice isolation / echo); the result replaces it until restored. */
+    fun cleanOriginalAudio(modes: Set<il.reelcut.app.audio.AudioCleaner.Mode>) {
+        val p = _project.value ?: return
+        if (modes.isEmpty()) return
+        scope.launch {
+            _audioTask.value = TaskState.Running("מפענח את הקול של הסרטון…", 0.1f)
+            try {
+                val raw = withContext(Dispatchers.IO) { Platform.services.media.decodeAudioMono(repo.videoFile(p), AudioMixer.SAMPLE_RATE) }
+                _audioTask.value = TaskState.Running("מנקה (${modes.joinToString(" + ") { it.label }})…", 0.4f)
+                val clean = withContext(Dispatchers.Default) { il.reelcut.app.audio.AudioCleaner.clean(raw, modes) { f -> _audioTask.value = TaskState.Running("מנקה…", 0.4f + 0.5f * f) } }
+                val name = "clean_${System.currentTimeMillis()}.wav"
+                withContext(Dispatchers.IO) { WavIO.write(File(projectDir, name), clean, AudioMixer.SAMPLE_RATE) }
+                update { it.copy(cleanedAudio = name, cleanedLabel = modes.joinToString(" + ") { m -> m.label }) }
+                _audioTask.value = TaskState.Idle
+                say("הקול נוקה: ${modes.joinToString(" + ") { it.label }}. אפשר להחזיר את המקור.")
+            } catch (e: CancellationException) { throw e
+            } catch (e: Throwable) { _audioTask.value = TaskState.Error("הניקוי נכשל: ${e.message}") }
+        }
+    }
+
+    fun restoreOriginalAudio() = update { it.copy(cleanedAudio = null, cleanedLabel = null) }
 
     /** Dead-air removal: cuts long silences/breaths and joins speech with crossfades. Re-runnable, restorable. */
     fun removeSilences(clipId: String) {

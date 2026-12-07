@@ -2,6 +2,8 @@ package il.reelcut.app.ui.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -86,6 +88,7 @@ fun EditPanel(c: EditorController, p: Project) {
     SectionTitle("שמע מקורי")
     CommitSlider("עוצמת הסרטון המקורי", p.originalVolume, 0f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.update { it.copy(originalVolume = v) } }
     OutlinedButton(onClick = { c.update { it.copy(originalVolume = if (it.originalVolume > 0f) 0f else 1f) } }) { Text(if (p.originalVolume > 0f) "השתקה" else "ביטול השתקה") }
+    CleanAudioCard(c, p)
     Spacer(Modifier.height(8.dp))
     Text("טיפ: גררו על ציר הזמן כדי לנווט. במחשב: רווח לניגון, חיצים לקפיצה, S לפיצול.", color = TextDim, style = MaterialTheme.typography.labelSmall)
 }
@@ -180,4 +183,27 @@ fun VoicePanel(c: EditorController, p: Project) {
         }
     }
     Text("טיפ: הקליטו עם אוזניות כדי לשמוע את הסרטון בלי שהמיקרופון יקלוט אותו.", color = TextDim, style = MaterialTheme.typography.labelSmall)
+}
+
+
+/** Voice clean-up of the video's own sound: noise (RNNoise), voice isolation, echo removal. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun CleanAudioCard(c: EditorController, p: il.reelcut.app.model.Project) {
+    val task by c.audioTask.collectAsState()
+    var modes by remember { mutableStateOf(setOf(il.reelcut.app.audio.AudioCleaner.Mode.NOISE)) }
+    SectionTitle("ניקוי קול (AI, בטלפון)")
+    p.cleanedLabel?.let { Text("פעיל: $it", color = Accent, style = MaterialTheme.typography.labelLarge) }
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        il.reelcut.app.audio.AudioCleaner.Mode.entries.forEach { m ->
+            FilterChip(m in modes, { modes = if (m in modes) modes - m else modes + m }, label = { Text(m.label) },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = il.reelcut.app.ui.theme.Ink))
+        }
+    }
+    Text("ניקוי רעשים: מזגן, מאוורר, רוח, רחוב. בידוד קול: משאיר רק את הדיבור (מוזיקה ברקע נחלשת מאוד). הסרת הד: חדר ריק או אמבטיה.",
+        color = TextDim, style = MaterialTheme.typography.labelSmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { c.cleanOriginalAudio(modes) }, enabled = modes.isNotEmpty() && task !is TaskState.Running) { Text("ניקוי הקול") }
+        if (p.cleanedAudio != null) OutlinedButton(onClick = { c.restoreOriginalAudio() }) { Text("החזרת המקור") }
+    }
 }

@@ -14,6 +14,10 @@
 #include <thread>
 #include <cstring>
 #include "whisper.h"
+#include <vector>
+extern "C" {
+#include "rnnoise.h"
+}
 
 #define TAG "WhisperJNI"
 #ifdef __ANDROID__
@@ -216,6 +220,26 @@ Java_il_reelcut_app_whisper_WhisperLib_tokenProbability(JNIEnv *, jobject, jlong
 JNIEXPORT jstring JNICALL
 Java_il_reelcut_app_whisper_WhisperLib_systemInfo(JNIEnv *env, jobject) {
     return env->NewStringUTF(whisper_print_system_info());
+}
+
+/** RNNoise over a whole 48 kHz mono recording. mix: 1 = fully cleaned, 0 = original. */
+JNIEXPORT jfloatArray JNICALL
+Java_il_reelcut_app_whisper_WhisperLib_rnnoise(JNIEnv *env, jobject, jfloatArray input, jfloat mix) {
+    const jsize n = env->GetArrayLength(input);
+    std::vector<float> in(n), out(n, 0.0f);
+    env->GetFloatArrayRegion(input, 0, n, in.data());
+    DenoiseState *st = rnnoise_create(nullptr);
+    float frame[480];
+    for (jsize off = 0; off < n; off += 480) {
+        const jsize len = (n - off < 480) ? (n - off) : 480;
+        for (int i = 0; i < 480; i++) frame[i] = i < len ? in[off + i] * 32768.0f : 0.0f;
+        rnnoise_process_frame(st, frame, frame);
+        for (int i = 0; i < len; i++) out[off + i] = mix * (frame[i] / 32768.0f) + (1.0f - mix) * in[off + i];
+    }
+    rnnoise_destroy(st);
+    jfloatArray res = env->NewFloatArray(n);
+    env->SetFloatArrayRegion(res, 0, n, out.data());
+    return res;
 }
 
 } // extern "C"
