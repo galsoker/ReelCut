@@ -25,6 +25,8 @@ class OzenEngine(dir: File, threads: Int) : FastAsrEngine {
     }
     private val enc = env.createSession(File(dir, "encoder.int8.onnx").absolutePath, opts)
     private val dec = env.createSession(File(dir, "decoder.int8.onnx").absolutePath, opts)
+    /** Optional: decoder that returns cross-attention of the upper layers, for word timing. */
+    private val align = File(dir, "align.int8.onnx").takeIf { it.exists() }?.let { env.createSession(it.absolutePath, opts) }
     override val tokenizer = ByteLevelTokenizer(File(dir, "tokenizer.json"))
     /** Prints the top-5 tokens of the first steps (CI equivalence check). */
     var debugSteps = 0
@@ -46,8 +48,13 @@ class OzenEngine(dir: File, threads: Int) : FastAsrEngine {
 
     private fun present(past: String) = past.replace("past_key_values", "present")
 
-    override fun decode(mel: FloatArray, maxTokens: Int): List<Int> {
+    override fun decode(mel: FloatArray, maxTokens: Int): List<Int> = run(mel, maxTokens, -1).first
+
+    override fun decodeAligned(mel: FloatArray, maxTokens: Int, audioFrames: Int): Pair<List<Int>, IntArray?> = run(mel, maxTokens, audioFrames)
+
+    private fun run(mel: FloatArray, maxTokens: Int, audioFrames: Int): Pair<List<Int>, IntArray?> {
         val tokens = ArrayList<Int>()
+        var starts: IntArray? = null
         OnnxTensor.createTensor(env, FloatBuffer.wrap(mel), longArrayOf(1, 80, 3000)).use { feats ->
             enc.run(mapOf(encInput to feats)).use { encOut ->
                 val hidden = encOut.get(0) as OnnxTensor
@@ -96,9 +103,24 @@ class OzenEngine(dir: File, threads: Int) : FastAsrEngine {
                     first?.close()
                     empties.values.forEach { it.close() }
                 }
+                if (audioFrames > 0 && align != null && tokens.isNotEmpty()) starts = runCatching { alignTokens(tokens, hidden, audioFrames) }.getOrNull()
             }
         }
-        return tokens
+        return tokens to starts
+    }
+
+    private fun alignTokens(tokens: List<Int>, hidden: OnnxTensor, audioFrames: Int): IntArray {
+        val seq = LongArray(tokens.size + 2)
+        seq[0] = startId.toLong(); tokens.forEachIndexed { i, t -> seq[i + 1] = t.toLong() }; seq[seq.size - 1] = eosId.toLong()
+        OnnxTensor.createTensor(env, LongBuffer.wrap(seq), longArrayOf(1, seq.size.toLong())).use { ids ->
+            align!!.run(mapOf("input_ids" to ids, "encoder_hidden_states" to hidden)).use { res ->
+                val t = res.get(0) as OnnxTensor
+                val shape = t.info.shape   // [heads, rows, frames]
+                val buf = t.floatBuffer
+                val arr = FloatArray(buf.remaining()); buf.get(arr)
+                return Alignment.rowStarts(arr, shape[0].toInt(), shape[1].toInt(), shape[2].toInt(), audioFrames)
+            }
+        }
     }
 
     /** Stops a decoder stuck repeating the same phrase (a known failure on noise/music). */
@@ -111,5 +133,5 @@ class OzenEngine(dir: File, threads: Int) : FastAsrEngine {
         return false
     }
 
-    override fun close() { dec.close(); enc.close(); opts.close() }
+    override fun close() { align?.close(); dec.close(); enc.close(); opts.close() }
 }

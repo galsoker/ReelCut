@@ -128,6 +128,7 @@ fun EditorScreen(projectId: String, onBack: () -> Unit) {
     }
     if (showExport) ExportDialog(c, p, onDismiss = { showExport = false; runCatching { focus.requestFocus() } })
     if (showKeys) ShortcutsDialog { showKeys = false }
+    EditorTour()
 }
 
 /** The 48-hour cleanup never deletes the draft that is open right now. */
@@ -280,5 +281,27 @@ private fun ShortcutsDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("סגירה") } },
+    )
+}
+
+
+/** First time in the editor: three short steps, then never again. */
+@Composable
+private fun EditorTour() {
+    val repo = remember { il.reelcut.app.drafts.ProjectRepository() }
+    var step by remember { mutableStateOf(if (runCatching { repo.settings().tourDone }.getOrDefault(true)) -1 else 0) }
+    if (step < 0) return
+    val steps = listOf(
+        "1 · כתוביות בלחיצה" to "בלשונית \"כתוביות\" לוחצים \"יצירת כתוביות\". התמלול רץ בטלפון, בלי אינטרנט, תוך שניות.",
+        "2 · מתקנים ומזיזים" to "לחיצה כפולה על מילה מתקנת אותה, והאפליקציה זוכרת את התיקון לפעם הבאה. גרירה מזיזה את הכתובית שעל המסך, ו\"תתחיל כאן / תסתיים כאן\" מתזמנים אותה.",
+        "3 · מייצאים" to "בלי סימן מים. אפשר לייצא כמה גרסאות עם הוק שונה לבדיקת A/B, ולהסיר \"אממ\" ו\"אה\" בלחיצה.",
+    )
+    val finish = { step = -1; runCatching { repo.saveSettings(repo.settings().copy(tourDone = true)) } }
+    AlertDialog(
+        onDismissRequest = { finish() },
+        title = { Text(steps[step].first) },
+        text = { Text(steps[step].second) },
+        confirmButton = { TextButton(onClick = { if (step < steps.lastIndex) step++ else finish() }) { Text(if (step < steps.lastIndex) "הבא" else "יאללה, מתחילים") } },
+        dismissButton = { TextButton(onClick = { finish() }) { Text("דילוג") } },
     )
 }

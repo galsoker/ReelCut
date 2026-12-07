@@ -17,6 +17,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ReelCutAndroid.ensurePlatform(this)
         enableEdgeToEdge()
+        if (intent?.getBooleanExtra("reelcut_selftest", false) == true) SelfTest.run(this)
         setContent {
             CompositionLocalProvider(LocalPlatformUi provides AndroidPlatformUi) {
                 Box(Modifier.fillMaxSize().systemBarsPadding()) { App() }

@@ -34,6 +34,32 @@ print("tokenizer model:", tok["model"]["type"], "decoder:", json.dumps(tok.get("
 print("added tokens:", [(t["id"], t["content"]) for t in tok["added_tokens"]][:40])
 PY
 
+# ---- word-timing model: the decoder again, returning the cross-attention of its upper layers (DTW input)
+python3 - "$OUT" <<'PY'
+import sys, os, torch
+from transformers import AutoModelForSpeechSeq2Seq
+from onnxruntime.quantization import quantize_dynamic, QuantType
+out = sys.argv[1]
+m = AutoModelForSpeechSeq2Seq.from_pretrained("ozen-src", attn_implementation="eager").eval()
+L, H = m.config.decoder_layers, m.config.decoder_attention_heads
+layers = list(range(L // 2, L))
+print(f"decoder layers={L} heads={H} -> alignment layers {layers}")
+class Align(torch.nn.Module):
+    def __init__(self):
+        super().__init__(); self.dec = m.model.decoder
+    def forward(self, input_ids, encoder_hidden_states):
+        o = self.dec(input_ids=input_ids, encoder_hidden_states=encoder_hidden_states, output_attentions=True, use_cache=False, return_dict=True)
+        return torch.cat([o.cross_attentions[l][0] for l in layers], 0)   # [heads, rows, frames]
+ids = torch.tensor([[1, 100, 200, 300, 2]]); hs = torch.randn(1, 1500, m.config.d_model)
+kw = dict(input_names=["input_ids", "encoder_hidden_states"], output_names=["cross_attn"],
+          dynamic_axes={"input_ids": {1: "T"}, "cross_attn": {1: "T"}}, opset_version=17)
+try: torch.onnx.export(Align(), (ids, hs), "align.onnx", dynamo=False, **kw)
+except TypeError: torch.onnx.export(Align(), (ids, hs), "align.onnx", **kw)
+quantize_dynamic("align.onnx", f"{out}/align.int8.onnx", weight_type=QuantType.QInt8, per_channel=True,
+                 op_types_to_quantize=["MatMul", "Gemm"], extra_options={"MatMulConstBOnly": True})
+print(f"== align.int8.onnx ({os.path.getsize(f'{out}/align.int8.onnx')//1_000_000} MB)")
+PY
+
 # ---- verification on synthetic Hebrew speech: original PyTorch model vs our int8 ONNX greedy loop
 if command -v espeak-ng >/dev/null && command -v ffmpeg >/dev/null; then
   espeak-ng -v he -s 130 -w he.wav "שלום לכולם, היום אני אראה לכם את החנות החדשה שלנו" && \
@@ -93,6 +119,27 @@ for step in range(200):
 print("ONNX int8 greedy:", proc.tokenizer.decode(tokens, skip_special_tokens=True), f"({time.time()-t:.2f}s)")
 print("ONNX ids:", tokens[:12], "onnxruntime", ort.__version__)
 PY
+fi
+# ---- timing check: 3 phrases with 0.6 s of silence between them; every word must land in its phrase
+if command -v espeak-ng >/dev/null && command -v ffmpeg >/dev/null; then
+  espeak-ng -v he -s 140 -w p1.wav "שלום לכולם" && espeak-ng -v he -s 140 -w p2.wav "היום אני אראה לכם" && espeak-ng -v he -s 140 -w p3.wav "את החנות החדשה שלנו"
+  python3 - <<'PY'
+import numpy as np, subprocess, json
+parts, t, spans = [], 0.0, []
+sil = np.zeros(int(0.6 * 16000), dtype=np.float32)
+parts.append(np.zeros(int(0.3 * 16000), dtype=np.float32)); t = 0.3
+for i, f in enumerate(["p1.wav", "p2.wav", "p3.wav"]):
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", f, "-ar", "16000", "-ac", "1", "-f", "f32le", "-"], capture_output=True).stdout
+    a = np.frombuffer(raw, dtype=np.float32)
+    nz = np.nonzero(np.abs(a) > 1e-3)[0]; a = a[nz[0]:nz[-1] + 1]
+    spans.append([round(t * 1000), round((t + len(a) / 16000) * 1000)])
+    parts.append(a); t += len(a) / 16000
+    parts.append(sil); t += 0.6
+np.concatenate(parts).astype(np.float32).tofile("gaps16.f32")
+json.dump({"words_per_phrase": [2, 4, 4], "spans_ms": spans}, open("gaps16.json", "w"))
+print("gap sample phrases (ms):", spans)
+PY
+  cp gaps16.f32 gaps16.json "$OUT/../" || true
 fi
 cp he16.f32 "$OUT/../he16.f32" 2>/dev/null || true
 ls -la "$OUT"

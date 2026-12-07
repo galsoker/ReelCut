@@ -20,12 +20,25 @@ jobs:
         id: cache
         with:
           path: model-out
-          key: ozen-v1-onnx-int8-v5
+          key: ozen-v1-onnx-int8-v6
       - name: Convert + quantize + smoke test
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null
           tools/build_fast_model.sh model-out
+      - name: Demo clip for the sample project (synthetic Hebrew voice on a gradient)
+        run: |
+          sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null)
+          mkdir -p demo
+          espeak-ng -v he -s 135 -w demo/voice.wav "שלום לכולם! אני רוצה להראות לכם איך עושים סרטון קצר עם כתוביות בעברית. אממ, זה ממש פשוט. לוחצים על כתוביות, והאפליקציה מתמללת הכול בתוך הטלפון, בלי אינטרנט."
+          D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 demo/voice.wav)
+          ffmpeg -loglevel error -y -f lavfi -i "gradients=s=720x1280:c0=0xFF2D6F:c1=0x7C4DFF:x0=0:y0=0:x1=720:y1=1280:speed=0.01:d=$D:r=30" -i demo/voice.wav \
+            -af "apad=pad_dur=0.6" -t "$(python3 -c "print($D+0.6)")" -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -c:a aac -b:a 64k -movflags +faststart demo/demo.mp4
+          ls -la demo/demo.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-video
+          path: demo/demo.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: fast-model
@@ -33,7 +46,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: asr-sample
-          path: model-out/he16.f32
+          path: |
+            model-out/he16.f32
+            model-out/gaps16.f32
+            model-out/gaps16.json
 
   android:
     name: Android APK
@@ -46,6 +62,10 @@ jobs:
         with:
           name: fast-model
           path: composeApp/src/androidMain/assets/models/ozen
+      - uses: actions/download-artifact@v4
+        with:
+          name: demo-video
+          path: composeApp/src/androidMain/assets/demo
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -96,6 +116,34 @@ jobs:
           name: ReelCut-android
           path: composeApp/build/outputs/apk/release/*.apk
 
+
+  android-emulator:
+    name: Android emulator self-test
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ReelCut-android
+          path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: asr-sample
+          path: sample
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tools/emulator_selftest.sh
   desktop:
     name: Desktop (${{ matrix.os }})
     needs: model
@@ -111,6 +159,10 @@ jobs:
         with:
           name: fast-model
           path: composeApp/desktopResources/common/models/ozen
+      - uses: actions/download-artifact@v4
+        with:
+          name: demo-video
+          path: composeApp/desktopResources/common/demo
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -126,7 +178,7 @@ jobs:
           path: sample
       - name: Fast Hebrew engine check (Kotlin + ONNX Runtime)
         if: matrix.os == 'ubuntu-latest'
-        run: ./gradlew :composeApp:asrSmokeTest -PmodelDir=$PWD/composeApp/desktopResources/common/models/ozen -Paudio=$PWD/sample/he16.f32
+        run: ./gradlew :composeApp:asrSmokeTest -PmodelDir=$PWD/composeApp/desktopResources/common/models/ozen -Paudio=$PWD/sample/he16.f32 -Pgaps=$PWD/sample/gaps16.f32
       - uses: actions/upload-artifact@v4
         with:
           name: ReelCut-desktop-${{ matrix.os }}

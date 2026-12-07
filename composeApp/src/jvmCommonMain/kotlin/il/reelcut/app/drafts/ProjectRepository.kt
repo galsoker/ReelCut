@@ -85,6 +85,8 @@ class ProjectRepository(private val root: File = File(Platform.services.dataDir,
         val countFrom: DraftJanitor.CountFrom = DraftJanitor.CountFrom.LAST_EDIT,
         val freedBytesTotal: Long = 0,
         val deletedCount: Int = 0,
+        /** The 3-step editor tour was shown. */
+        val tourDone: Boolean = false,
     )
 
     fun settings(): Settings = runCatching { json.decodeFromString(Settings.serializer(), settingsFile.readText()) }.getOrDefault(Settings())

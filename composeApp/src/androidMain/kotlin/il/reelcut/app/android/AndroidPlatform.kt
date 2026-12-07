@@ -79,6 +79,14 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
         out
     }
 
+    override suspend fun demoVideo(): File? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val out = File(context.cacheDir, "demo.mp4")
+            if (!out.exists() || out.length() == 0L) context.assets.open("demo/demo.mp4").use { i -> out.outputStream().use { i.copyTo(it) } }
+            out
+        }.getOrNull()
+    }
+
     override fun createFastEngine(dir: File, threads: Int): il.reelcut.app.asr.FastAsrEngine = il.reelcut.app.asr.OzenEngine(dir, threads)
 
     override fun openExternally(location: String) {

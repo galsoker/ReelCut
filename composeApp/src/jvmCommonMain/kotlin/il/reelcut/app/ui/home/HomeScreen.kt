@@ -119,6 +119,15 @@ fun HomeScreen(onOpen: (String) -> Unit) {
                         Text("פרויקט חדש", style = MaterialTheme.typography.headlineSmall)
                     }
                 }
+                if (projects.isEmpty() && importing == null) TextButton(onClick = {
+                    scope.launch {
+                        val demo = il.reelcut.app.platform.Platform.services.demoVideo()
+                        if (demo == null) { error = "הסרטון לדוגמה לא נמצא בגרסה הזו"; return@launch }
+                        importing = 0f
+                        try { val p = repo.create(demo) { importing = it }; repo.save(p.copy(name = "פרויקט לדוגמה")); importing = null; onOpen(p.id) }
+                        catch (e: Exception) { importing = null; error = "לא הצלחנו לפתוח את הדוגמה: ${e.message}" }
+                    }
+                }, modifier = Modifier.padding(top = 4.dp)) { Text("או נסו פרויקט לדוגמה (סרטון קצר עם דיבור בעברית)") }
                 importing?.let {
                     Spacer(Modifier.height(12.dp)); Text("מעתיק את הסרטון לפרויקט…", color = TextDim)
                     LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))

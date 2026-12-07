@@ -28,6 +28,8 @@ interface PlatformServices {
     fun scheduleDraftCleanup()
     /** Folder of the FAST Hebrew model (Ozen-v1 ONNX) shipped inside the app, or null if this build has none. */
     suspend fun fastModelDir(): File?
+    /** Short Hebrew demo clip shipped with the app (for the sample project); null if missing. */
+    suspend fun demoVideo(): File? = null
     fun createFastEngine(dir: File, threads: Int): il.reelcut.app.asr.FastAsrEngine
     /** Open an exported video in the system player / file manager. */
     fun openExternally(location: String)

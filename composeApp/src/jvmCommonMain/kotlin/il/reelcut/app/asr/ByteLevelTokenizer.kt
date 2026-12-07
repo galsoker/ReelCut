@@ -36,6 +36,15 @@ class ByteLevelTokenizer(tokenizerJson: File) {
         byteOf = bs.indices.associate { cs[it].toChar() to bs[it] }
     }
 
+    /** Raw UTF-8 bytes of one token (a Hebrew letter can be split across two tokens). Special tokens → empty. */
+    fun tokenBytes(id: Int): ByteArray {
+        if (id in specialIds) return ByteArray(0)
+        val tok = idToToken[id] ?: return ByteArray(0)
+        val out = java.io.ByteArrayOutputStream()
+        for (ch in tok) { val b = byteOf[ch]; if (b != null) out.write(b) else out.write(ch.toString().toByteArray()) }
+        return out.toByteArray()
+    }
+
     fun decode(ids: List<Int>): String {
         val out = java.io.ByteArrayOutputStream()
         for (id in ids) {

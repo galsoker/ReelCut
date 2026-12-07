@@ -194,5 +194,5 @@ tasks.register<JavaExec>("asrSmokeTest") {
     dependsOn(c.compileTaskProvider)
     classpath = files(c.output.allOutputs, c.runtimeDependencyFiles)
     mainClass.set("il.reelcut.app.desktop.AsrSmokeTestKt")
-    args = listOf(project.findProperty("modelDir")?.toString() ?: "", project.findProperty("audio")?.toString() ?: "")
+    args = listOf(project.findProperty("modelDir")?.toString() ?: "", project.findProperty("audio")?.toString() ?: "", project.findProperty("gaps")?.toString() ?: "")
 }

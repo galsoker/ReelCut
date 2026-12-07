@@ -3,6 +3,10 @@ package il.reelcut.app.desktop
 import il.reelcut.app.asr.FastTranscriber
 import il.reelcut.app.asr.OzenEngine
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -23,5 +27,25 @@ fun main(args: Array<String>) {
     println("KOTLIN ENGINE: " + words.joinToString(" ") { it.text })
     println("KOTLIN WORDS: " + words.joinToString(" ") { "${it.text}[${it.startMs}-${it.endMs}]" })
     println("KOTLIN TIME: ${ms} ms for ${pcm.size / 16} ms of audio")
+    // 2) Word timing: 3 phrases separated by 0.6 s of silence; each word must fall inside a phrase.
+    val gaps = args.getOrNull(2)?.let { File(it) }?.takeIf { it.exists() }
+    if (gaps != null) {
+        val g = ByteBuffer.wrap(gaps.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        val gp = FloatArray(g.remaining() / 4) { g.float }
+        val spec = kotlinx.serialization.json.Json.parseToJsonElement(File(gaps.path.removeSuffix(".f32") + ".json").readText()).jsonObject
+        val spans = spec["spans_ms"]!!.jsonArray.map { a -> a.jsonArray.let { it[0].jsonPrimitive.long to it[1].jsonPrimitive.long } }
+        val ft = FastTranscriber(engine)
+        val gw = runBlocking { ft.transcribe(gp) {} }
+        println("TIMING ALIGNED CHUNKS: ${ft.alignedChunks}/${ft.totalChunks}")
+        val perPhrase = spans.map { (a, b) -> gw.count { w -> (w.startMs + w.endMs) / 2 in (a - 200)..(b + 200) } }
+        println("TIMING WORDS PER PHRASE: $perPhrase (expected ${spec["words_per_phrase"]})")
+        println("TIMING WORDS: " + gw.joinToString(" ") { "${it.text}[${it.startMs}-${it.endMs}]" })
+        println("TIMING PHRASES: $spans")
+        val tol = 200L
+        val bad = gw.filter { w -> val mid = (w.startMs + w.endMs) / 2; spans.none { (a, b) -> mid in (a - tol)..(b + tol) } }
+        val crossing = gw.filter { w -> spans.none { (a, b) -> w.startMs >= a - tol && w.endMs <= b + tol } }
+        println("TIMING: ${gw.size} words, ${bad.size} outside phrases, ${crossing.size} crossing a pause")
+        if (gw.isEmpty() || bad.size > gw.size / 5) { System.err.println("TIMING CHECK FAILED"); kotlin.system.exitProcess(1) }
+    }
     engine.close()
 }

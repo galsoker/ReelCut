@@ -12,6 +12,8 @@ import kotlin.math.sqrt
 interface FastAsrEngine {
     val tokenizer: ByteLevelTokenizer
     fun decode(mel: FloatArray, maxTokens: Int): List<Int>
+    /** Tokens + start frame (20 ms) of each token and one more for the end; null times = no alignment model. */
+    fun decodeAligned(mel: FloatArray, maxTokens: Int, audioFrames: Int): Pair<List<Int>, IntArray?> = decode(mel, maxTokens) to null
     fun close()
 }
 
@@ -19,7 +21,8 @@ interface FastAsrEngine {
  * Fast on-device Hebrew transcription:
  * 1. finds speech with an energy VAD and cuts it at pauses into chunks of ≤ 12 s,
  * 2. transcribes each chunk (one encoder pass, greedy decoding),
- * 3. places every word on the chunk's voiced frames by length, so captions follow the speech closely.
+ * 3. times every word from the decoder's cross-attention (DTW); without the alignment model,
+ *    places words on the chunk's voiced frames by length.
  */
 class FastTranscriber(private val engine: FastAsrEngine) {
     companion object {
@@ -29,6 +32,9 @@ class FastTranscriber(private val engine: FastAsrEngine) {
     }
 
     private val mel = MelFeatures()
+    /** Chunks timed by attention (vs. by length) in the last run; for the CI check. */
+    var alignedChunks = 0; private set
+    var totalChunks = 0; private set
 
     data class Chunk(val startFrame: Int, val endFrame: Int)
 
@@ -62,16 +68,44 @@ class FastTranscriber(private val engine: FastAsrEngine) {
         }
 
         val words = ArrayList<CaptionWord>()
+        alignedChunks = 0; totalChunks = chunks.size
         chunks.forEachIndexed { ci, c ->
             coroutineContext.ensureActive()
             val a = max(0, c.startFrame - 8) * FRAME          // 160 ms of context on each side
             val b = min(frames, c.endFrame + 8) * FRAME
-            val ids = engine.decode(mel.compute(pcm.copyOfRange(a, b)), maxTokens = (((b - a) / SR.toDouble()) * 14 + 16).toInt().coerceAtMost(224))
+            val maxTok = (((b - a) / SR.toDouble()) * 14 + 16).toInt().coerceAtMost(224)
+            val (ids, starts) = engine.decodeAligned(mel.compute(pcm.copyOfRange(a, b)), maxTok, (b - a) / FRAME)
             val text = engine.tokenizer.decode(ids).replace(Regex("\\s+"), " ").trim()
-            if (text.isNotEmpty()) words.addAll(placeWords(text, voiced, c))
+            if (text.isNotEmpty()) {
+                val timed = if (starts != null && starts.size == ids.size + 1) alignedWords(ids, starts, a / FRAME, c) else null
+                if (timed != null) alignedChunks++
+                words.addAll(timed ?: placeWords(text, voiced, c))
+            }
             onProgress((ci + 1f) / chunks.size)
         }
         return words
+    }
+
+    /** Groups tokens into words (a token starting with a space opens a word) and reads their DTW times. */
+    private fun alignedWords(ids: List<Int>, starts: IntArray, offsetFrame: Int, c: Chunk): List<CaptionWord>? {
+        val groups = ArrayList<IntRange>()
+        var from = 0
+        for (k in ids.indices) {
+            val b = engine.tokenizer.tokenBytes(ids[k])
+            if (k > from && b.isNotEmpty() && b[0] == ' '.code.toByte()) { groups.add(from until k); from = k }
+        }
+        groups.add(from until ids.size)
+        val out = ArrayList<CaptionWord>()
+        for (g in groups) {
+            val text = engine.tokenizer.decode(ids.subList(g.first, g.last + 1)).trim()
+            if (text.isEmpty()) continue
+            val s = (offsetFrame + starts[g.first]).coerceIn(c.startFrame - 8, c.endFrame + 8)
+            val e = (offsetFrame + starts[g.last + 1]).coerceAtLeast(s + 3)
+            out.add(CaptionWord(text, s.coerceAtLeast(0) * 20L, e * 20L))
+        }
+        // A collapsed path (all words on one frame) means the attention was not usable: fall back.
+        if (out.size >= 3 && out.map { it.startMs }.distinct().size < out.size / 2) return null
+        return out
     }
 
     /** Spreads the words over the chunk's voiced frames, proportionally to their length. */

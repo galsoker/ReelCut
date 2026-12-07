@@ -31,6 +31,7 @@ class DesktopPlatform : PlatformServices {
     }
 
     override suspend fun fastModelDir(): File? = DesktopPaths.fastModelDir()
+    override suspend fun demoVideo(): File? = DesktopPaths.fastModelDir()?.parentFile?.parentFile?.let { File(it, "demo/demo.mp4") }?.takeIf { it.exists() }
     override fun createFastEngine(dir: File, threads: Int): il.reelcut.app.asr.FastAsrEngine = il.reelcut.app.asr.OzenEngine(dir, threads)
 
     override fun openExternally(location: String) { runCatching { Desktop.getDesktop().open(File(location)) } }
