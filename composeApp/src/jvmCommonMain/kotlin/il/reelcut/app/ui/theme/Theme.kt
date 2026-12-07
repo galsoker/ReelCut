@@ -47,7 +47,7 @@ private fun typography(): Typography {
 fun ReelCutTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = lightColorScheme(
-            primary = Accent, onPrimary = Color.White, secondary = Accent2, onSecondary = Color.White,
+            primary = Accent, onPrimary = Ink, secondary = Accent2, onSecondary = Color.White,
             primaryContainer = AccentSoft, onPrimaryContainer = Ink, secondaryContainer = AccentSoft, onSecondaryContainer = Ink,
             background = Bg, onBackground = Ink,
             surface = Bg, surfaceVariant = Surface2, onSurface = Ink, onSurfaceVariant = TextDim,

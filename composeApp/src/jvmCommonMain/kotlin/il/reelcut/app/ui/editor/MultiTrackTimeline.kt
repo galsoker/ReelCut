@@ -263,7 +263,7 @@ private fun Bar(
         content?.invoke()
         if (item.label.isNotEmpty()) Text(
             item.label, Modifier.align(Alignment.CenterStart).padding(horizontal = if (selected) 14.dp else 6.dp),
-            color = if (dark) Color(0xFF1A1A1A) else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+            color = if (dark || item.color == MusicColor) Color(0xFF0B0B0C) else Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (selected) {

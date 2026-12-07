@@ -239,7 +239,7 @@ private fun CompactLayout(c: EditorController, p: Project, position: Long, tab: 
                 NavigationBarItem(
                     selected = t == tab, onClick = { c.tab.value = t },
                     icon = { Icon(tabIcon(t), null) }, label = { Text(t.label, maxLines = 1) },
-                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Color.White, indicatorColor = Accent, selectedTextColor = Accent),
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = il.reelcut.app.ui.theme.Ink, indicatorColor = Accent, selectedTextColor = Accent),
                 )
             }
         }
@@ -257,7 +257,7 @@ private fun WideLayout(c: EditorController, p: Project, position: Long, tab: Edi
                     NavigationRailItem(
                         selected = t == tab, onClick = { c.tab.value = t },
                         icon = { Icon(tabIcon(t), "${t.label} (Ctrl+${i + 1})") }, label = { Text(t.label) },
-                        colors = NavigationRailItemDefaults.colors(selectedIconColor = Color.White, indicatorColor = Accent, selectedTextColor = Accent),
+                        colors = NavigationRailItemDefaults.colors(selectedIconColor = il.reelcut.app.ui.theme.Ink, indicatorColor = Accent, selectedTextColor = Accent),
                     )
                 }
             }

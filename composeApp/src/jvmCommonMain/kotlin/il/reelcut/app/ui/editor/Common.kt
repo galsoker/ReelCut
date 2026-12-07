@@ -95,7 +95,7 @@ fun <T> ChipRow(options: List<T>, selected: T?, label: (T) -> String, onSelect: 
         options.forEach { o ->
             FilterChip(
                 selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = Color.White),
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = il.reelcut.app.ui.theme.Ink),
             )
         }
     }
@@ -110,7 +110,7 @@ fun FontRow(selectedId: String, onSelect: (String) -> Unit) {
             FilterChip(
                 selected = f.id == sel, onClick = { onSelect(f.id) },
                 label = { Text("אבג Abc", style = TextStyle(fontFamily = AppFonts.family(f.id), fontWeight = AppFonts.weight(f.id))) },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = Color.White),
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = il.reelcut.app.ui.theme.Ink),
             )
         }
     }
