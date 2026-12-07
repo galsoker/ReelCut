@@ -53,6 +53,7 @@ fun ReelCutTheme(content: @Composable () -> Unit) {
             surface = Bg, surfaceVariant = Surface2, onSurface = Ink, onSurfaceVariant = TextDim,
             surfaceContainer = Surface1, surfaceContainerHigh = Surface2, surfaceContainerHighest = Surface2,
             surfaceContainerLow = Surface1, surfaceContainerLowest = Bg, outline = Line, outlineVariant = Line,
+            inverseSurface = Ink, inverseOnSurface = Color.White, inversePrimary = AccentSoft, tertiary = Ink, onTertiary = Color.White,
         ),
         typography = typography(),
     ) {

@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -199,7 +200,7 @@ fun CaptionsPanel(c: EditorController, p: Project) {
     Text("מיקום (או גררו את הכתובית בתצוגה)", style = MaterialTheme.typography.labelMedium)
     ChipRow(CaptionAnchor.entries, st.anchor, { it.label }) { a -> c.updateStyle { it.copy(anchor = a) } }
     Spacer(Modifier.height(6.dp))
-    Button(onClick = c::applyStyleToAll, colors = ButtonDefaults.buttonColors(containerColor = Accent2)) { Text("החלת הסגנון על כל הכתוביות") }
+    Button(onClick = c::applyStyleToAll, colors = ButtonDefaults.buttonColors(containerColor = Accent2, contentColor = Color.White)) { Text("החלת הסגנון על כל הכתוביות") }
 
     // ---------------- timing
     SectionTitle("סנכרון")
@@ -364,7 +365,7 @@ private fun ReviewCard(c: EditorController, p: Project) {
         report?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextDim) }
         if (n > 0) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("$n מילים מסומנות לבדיקה", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Button(onClick = { c.nextFlagged() }, colors = ButtonDefaults.buttonColors(containerColor = Accent2)) { Text("למילה הבאה") }
+            Button(onClick = { c.nextFlagged() }, colors = ButtonDefaults.buttonColors(containerColor = Accent2, contentColor = Color.White)) { Text("למילה הבאה") }
         } else Text("אין מילים לבדיקה ✓", style = MaterialTheme.typography.titleSmall)
         if (n > 0) Text("לחיצה כפולה על המילה בתצוגה מתקנת אותה, והזמן שלה מחושב מחדש מהאודיו.", color = TextDim, style = MaterialTheme.typography.labelSmall)
     }

@@ -183,7 +183,7 @@ private fun TopBar(c: EditorController, onBack: () -> Unit, onExport: () -> Unit
         if (onKeys != null) IconButton(onClick = { c.showSafeZones.value = !safe }) { Icon(if (safe) Icons.Default.GridOn else Icons.Default.GridOff, "אזורים בטוחים", tint = if (safe) Accent else TextDim) }
         if (onKeys != null) IconButton(onClick = onKeys) { Icon(Icons.Default.Keyboard, "קיצורי מקלדת", tint = TextDim) }
         Spacer(Modifier.weight(1f))
-        Button(onClick = { c.showAiAd.value = true }, colors = ButtonDefaults.buttonColors(containerColor = il.reelcut.app.ui.theme.Accent2), shape = RoundedCornerShape(50),
+        Button(onClick = { c.showAiAd.value = true }, colors = ButtonDefaults.buttonColors(containerColor = il.reelcut.app.ui.theme.Accent2, contentColor = Color.White), shape = RoundedCornerShape(50),
             contentPadding = PaddingValues(horizontal = 12.dp)) {
             Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
             Text("מודעת AI", fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -199,7 +199,7 @@ private fun TopBar(c: EditorController, onBack: () -> Unit, onExport: () -> Unit
 private fun Transport(c: EditorController, p: Project, position: Long) {
     val playing by c.playing.collectAsState()
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        FilledIconButton(onClick = c::togglePlay, modifier = Modifier.size(52.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color.Black)) {
+        FilledIconButton(onClick = c::togglePlay, modifier = Modifier.size(52.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = il.reelcut.app.ui.theme.Ink, contentColor = Color.White)) {
             Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "השהיה (רווח)" else "ניגון (רווח)", Modifier.size(30.dp))
         }
         Spacer(Modifier.width(12.dp))

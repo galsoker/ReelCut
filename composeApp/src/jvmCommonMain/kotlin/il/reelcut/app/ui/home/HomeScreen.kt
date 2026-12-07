@@ -113,7 +113,7 @@ fun HomeScreen(onOpen: (String) -> Unit) {
                 Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(Accent, Accent2)))) {
                     Button(
                         onClick = picker, enabled = importing == null, modifier = Modifier.fillMaxSize(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent), shape = RoundedCornerShape(24.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White), shape = RoundedCornerShape(24.dp),
                     ) {
                         Icon(Icons.Default.Add, null, Modifier.size(36.dp)); Spacer(Modifier.size(8.dp))
                         Text("פרויקט חדש", style = MaterialTheme.typography.headlineSmall)
