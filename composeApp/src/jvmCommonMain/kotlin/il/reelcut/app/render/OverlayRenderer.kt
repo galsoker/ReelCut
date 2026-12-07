@@ -72,10 +72,12 @@ class OverlayRenderer {
     val layerBounds = HashMap<String, Rect>()
     /** Last drawn caption bounds, for dragging captions (anchor FREE). */
     var captionBounds: Rect? = null
+        private set
 
     /** Last drawn caption's layout, so a double tap can find the word under the finger. */
     class CaptionHit(val lineId: String, val layout: TextLayoutResult, val origin: Offset, val wordRanges: List<Pair<IntRange, Int>>)
     var captionHit: CaptionHit? = null
+        private set
 
     /** (caption line id, word index in line.words; -1 = the line has no word list). Ignores tilt/pop (small). */
     fun wordAt(pos: Offset): Pair<String, Int>? {
@@ -87,7 +89,6 @@ class OverlayRenderer {
             ?: return null
         return hit.lineId to idx
     }
-        private set
 
     // ================================================================== public API
 
