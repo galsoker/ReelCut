@@ -29,7 +29,7 @@ import kotlin.math.abs
  */
 fun main(args: Array<String>) {
     Platform.services = DesktopPlatform()
-    WhisperLib.loader = { System.load((DesktopPaths.whisperLibrary() ?: error("no whisper lib")).absolutePath) }
+    il.reelcut.app.whisper.WhisperLoader.load = { System.load((DesktopPaths.whisperLibrary() ?: error("no whisper lib")).absolutePath) }
     val engine = OzenEngine(File(args[0]), 4)
     val manifest = Json.parseToJsonElement(File(args[1]).readText()).jsonArray
     val turbo = args.getOrNull(2)?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() }

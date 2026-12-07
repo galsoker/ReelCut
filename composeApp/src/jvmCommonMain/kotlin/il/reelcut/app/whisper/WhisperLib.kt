@@ -5,13 +5,18 @@ fun interface WhisperProgressListener {
     fun onProgress(progress: Int)
 }
 
+/**
+ * How to load the native library. Set by each platform at startup (Android: System.loadLibrary,
+ * desktop: the file from the app resources). Kept outside [WhisperLib]: touching WhisperLib loads the library.
+ */
+object WhisperLoader {
+    @Volatile var load: () -> Unit = { System.loadLibrary("whisper_jni") }
+}
+
 /** Thin JNI wrapper around whisper.cpp (see src/main/cpp/whisper_jni.cpp). */
 object WhisperLib {
-    /** Set by each platform at startup: Android uses System.loadLibrary, desktop loads the file from app resources. */
-    @Volatile var loader: () -> Unit = { System.loadLibrary("whisper_jni") }
-
     init {
-        loader()
+        WhisperLoader.load()
     }
 
     external fun initContext(modelPath: String, dtw: Boolean): Long

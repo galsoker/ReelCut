@@ -17,7 +17,7 @@ class ReelCutAndroid : Application() {
         fun ensurePlatform(c: Context) {
             if (!::context.isInitialized) context = c.applicationContext
             if (!runCatching { Platform.services }.isSuccess) Platform.services = AndroidPlatform(context)
-            WhisperLib.loader = { System.loadLibrary("whisper_jni") }
+            il.reelcut.app.whisper.WhisperLoader.load = { System.loadLibrary("whisper_jni") }
         }
     }
 

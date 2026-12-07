@@ -13,7 +13,7 @@ import il.reelcut.app.whisper.WhisperLib
 
 fun main() {
     Platform.services = DesktopPlatform()
-    WhisperLib.loader = {
+    il.reelcut.app.whisper.WhisperLoader.load = {
         val lib = DesktopPaths.whisperLibrary()
             ?: error("whisper_jni native library not found. Build it with: ./gradlew :composeApp:copyWhisperNative")
         System.load(lib.absolutePath)
