@@ -94,7 +94,7 @@ suspend fun EditorController.buildAiAd(opt: AdOptions, onStage: (String, Float) 
         onStage("מכין את הוויסאובר…", 0.05f)
         val wav = withContext(Dispatchers.IO) { WavIO.read(VoiceLibrary.file(opt.voice)) }
         var samples = wav.samples
-        if (opt.tightenVoice) samples = withContext(Dispatchers.Default) { SilenceRemover.process(samples, wav.sampleRate).samples.ifEmpty { wav.samples } }
+        if (opt.tightenVoice) samples = withContext(Dispatchers.Default) { SilenceRemover.process(samples, wav.sampleRate).samples.let { if (it.isEmpty()) wav.samples else it } }
         val name = "voice_ad_${System.currentTimeMillis()}.wav"
         voiceFile = File(dir, name)
         withContext(Dispatchers.IO) { WavIO.write(voiceFile, samples, wav.sampleRate) }
