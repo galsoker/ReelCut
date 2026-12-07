@@ -48,13 +48,21 @@ class Align(torch.nn.Module):
     def __init__(self):
         super().__init__(); self.dec = m.model.decoder
     def forward(self, input_ids, encoder_hidden_states):
-        o = self.dec(input_ids=input_ids, encoder_hidden_states=encoder_hidden_states, output_attentions=True, use_cache=False, return_dict=True)
+        # attention_mask given: skips transformers' packed-sequence detection (torch.diff has no ONNX op)
+        o = self.dec(input_ids=input_ids, attention_mask=torch.ones_like(input_ids), encoder_hidden_states=encoder_hidden_states,
+                     output_attentions=True, use_cache=False, return_dict=True)
         return torch.cat([o.cross_attentions[l][0] for l in layers], 0)   # [heads, rows, frames]
 ids = torch.tensor([[1, 100, 200, 300, 2]]); hs = torch.randn(1, 1500, m.config.d_model)
 kw = dict(input_names=["input_ids", "encoder_hidden_states"], output_names=["cross_attn"],
           dynamic_axes={"input_ids": {1: "T"}, "cross_attn": {1: "T"}}, opset_version=17)
-try: torch.onnx.export(Align(), (ids, hs), "align.onnx", dynamo=False, **kw)
-except TypeError: torch.onnx.export(Align(), (ids, hs), "align.onnx", **kw)
+ok = False
+for dyn in (False, True):
+    try:
+        torch.onnx.export(Align(), (ids, hs), "align.onnx", dynamo=dyn, **kw); ok = True; break
+    except Exception as e:
+        print(f"align export (dynamo={dyn}) failed: {type(e).__name__}: {str(e)[:300]}")
+if not ok:
+    print("WARNING: no alignment model; the app falls back to length-based word timing"); sys.exit(0)
 quantize_dynamic("align.onnx", f"{out}/align.int8.onnx", weight_type=QuantType.QInt8, per_channel=True,
                  op_types_to_quantize=["MatMul", "Gemm"], extra_options={"MatMulConstBOnly": True})
 print(f"== align.int8.onnx ({os.path.getsize(f'{out}/align.int8.onnx')//1_000_000} MB)")
