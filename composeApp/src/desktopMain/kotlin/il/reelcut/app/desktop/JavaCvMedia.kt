@@ -99,6 +99,12 @@ object JavaCvMedia : MediaIO {
 
     override fun loadImage(file: File): ImageBitmap? = runCatching { ImageIO.read(file)?.toComposeImageBitmap() }.getOrNull()
 
+    override fun writePng(argb: IntArray, width: Int, height: Int, out: File) {
+        val img = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+        img.setRGB(0, 0, width, height, argb, 0, width)
+        ImageIO.write(img, "png", out)
+    }
+
     override fun extractFrames(file: File, maxMs: Long, fps: Float, shortSide: Int, outDir: File, onProgress: (Float) -> Unit): Int {
         outDir.mkdirs()
         val g = FFmpegFrameGrabber(file)

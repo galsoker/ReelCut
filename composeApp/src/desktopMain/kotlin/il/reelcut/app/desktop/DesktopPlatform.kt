@@ -31,6 +31,8 @@ class DesktopPlatform : PlatformServices {
     }
 
     override suspend fun fastModelDir(): File? = DesktopPaths.fastModelDir()
+    override suspend fun mattingModel(): File? = DesktopPaths.fastModelDir()?.parentFile?.let { File(it, "seg/modnet.onnx") }?.takeIf { it.exists() }
+    override fun createMatting(model: File, threads: Int): il.reelcut.app.ai.Matting = il.reelcut.app.ai.OnnxMatting(model, threads)
     override suspend fun demoVideo(): File? = DesktopPaths.fastModelDir()?.parentFile?.parentFile?.let { File(it, "demo/demo.mp4") }?.takeIf { it.exists() }
     override fun createFastEngine(dir: File, threads: Int): il.reelcut.app.asr.FastAsrEngine = il.reelcut.app.asr.OzenEngine(dir, threads)
 

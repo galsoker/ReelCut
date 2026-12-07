@@ -30,6 +30,9 @@ interface PlatformServices {
     suspend fun fastModelDir(): File?
     /** Short Hebrew demo clip shipped with the app (for the sample project); null if missing. */
     suspend fun demoVideo(): File? = null
+    /** Person-matting model (MODNet, ONNX) shipped with the app; null if missing. */
+    suspend fun mattingModel(): File? = null
+    fun createMatting(model: File, threads: Int): il.reelcut.app.ai.Matting = error("not available")
     fun createFastEngine(dir: File, threads: Int): il.reelcut.app.asr.FastAsrEngine
     /** Open an exported video in the system player / file manager. */
     fun openExternally(location: String)
@@ -57,6 +60,8 @@ interface MediaIO {
      * scaled so the short side is [shortSide]. Returns the number of frames written.
      */
     fun extractFrames(file: File, maxMs: Long, fps: Float, shortSide: Int, outDir: File, onProgress: (Float) -> Unit = {}): Int
+    /** Writes ARGB pixels as PNG (keeps transparency). */
+    fun writePng(argb: IntArray, width: Int, height: Int, out: File)
 }
 
 /** Plays the edited video (clips in order) plus the background track (voiceover + music). */

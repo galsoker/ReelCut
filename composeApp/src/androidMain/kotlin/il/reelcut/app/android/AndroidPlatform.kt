@@ -46,6 +46,11 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
             } finally { r.release() }
         }
         override fun loadImage(file: File): ImageBitmap? = BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+        override fun writePng(argb: IntArray, width: Int, height: Int, out: File) {
+            val b = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888)
+            FileOutputStream(out).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            b.recycle()
+        }
         override fun extractFrames(file: File, maxMs: Long, fps: Float, shortSide: Int, outDir: File, onProgress: (Float) -> Unit): Int {
             outDir.mkdirs()
             val r = MediaMetadataRetriever()
@@ -100,6 +105,15 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
         }
         out
     }
+
+    override suspend fun mattingModel(): File? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val out = File(context.filesDir, "models/seg/modnet.onnx")
+            if (!out.exists() || out.length() == 0L) { out.parentFile?.mkdirs(); context.assets.open("models/seg/modnet.onnx").use { i -> out.outputStream().use { i.copyTo(it) } } }
+            out
+        }.getOrNull()
+    }
+    override fun createMatting(model: File, threads: Int): il.reelcut.app.ai.Matting = il.reelcut.app.ai.OnnxMatting(model, threads)
 
     override suspend fun demoVideo(): File? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching {

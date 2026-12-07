@@ -39,6 +39,16 @@ jobs:
           ffmpeg -loglevel error -y -f lavfi -i "gradients=s=720x1280:c0=0xFF2D6F:c1=0x7C4DFF:x0=0:y0=0:x1=720:y1=1280:speed=0.01:d=$D:r=30" -i demo/voice.wav \
             -af "apad=pad_dur=0.6" -t "$(python3 -c "print($D+0.6)")" -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -c:a aac -b:a 64k -movflags +faststart demo/demo.mp4
           ls -la demo/demo.mp4
+      - name: Person matting model (MODNet, Apache-2.0, int8 ONNX)
+        run: |
+          mkdir -p seg
+          curl -sSL --retry 3 -o seg/modnet.onnx "https://huggingface.co/Xenova/modnet/resolve/main/onnx/model_quantized.onnx"
+          ls -la seg
+          python3 -c "import onnx;m=onnx.load('seg/modnet.onnx');print('in',[i.name for i in m.graph.input],'out',[o.name for o in m.graph.output])" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seg-model
+          path: seg/modnet.onnx
       - uses: actions/upload-artifact@v4
         with:
           name: demo-video
@@ -70,6 +80,10 @@ jobs:
         with:
           name: demo-video
           path: composeApp/src/androidMain/assets/demo
+      - uses: actions/download-artifact@v4
+        with:
+          name: seg-model
+          path: composeApp/src/androidMain/assets/models/seg
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -173,6 +187,10 @@ jobs:
         with:
           name: demo-video
           path: composeApp/desktopResources/common/demo
+      - uses: actions/download-artifact@v4
+        with:
+          name: seg-model
+          path: composeApp/desktopResources/common/models/seg
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

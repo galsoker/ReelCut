@@ -81,7 +81,7 @@ object ExportEffects {
                 })
             }
             add(Presentation.createForWidthAndHeight(outW, outH, Presentation.LAYOUT_SCALE_TO_FIT))
-            val hasOverlay = (project.captionsEnabled && project.captions.isNotEmpty()) || project.textLayers.isNotEmpty() || project.bRolls.isNotEmpty()
+            val hasOverlay = (project.captionsEnabled && project.captions.isNotEmpty()) || project.textLayers.isNotEmpty() || project.bRolls.isNotEmpty() || project.bgRemoval != null
             if (hasOverlay) {
                 add(OverlayEffect(ImmutableList.of<TextureOverlay>(ExportOverlay(FrameRenderer(project, outW, outH), clock))))
             }

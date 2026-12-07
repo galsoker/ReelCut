@@ -643,6 +643,38 @@ class EditorController(val projectId: String, val models: ModelManager) {
 
     fun restoreOriginalAudio() = update { it.copy(cleanedAudio = null, cleanedLabel = null) }
 
+    // ------------------------------------------------------------------ background removal
+
+    /** Finds the person in every frame once (MODNet), then the background can be switched freely. */
+    fun removeBackground(mode: il.reelcut.app.model.BgMode) {
+        val p = _project.value ?: return
+        if (p.bgRemoval != null) { update { it.copy(bgRemoval = it.bgRemoval?.copy(mode = mode)) }; return }
+        scope.launch {
+            _audioTask.value = TaskState.Running("מכין הסרת רקע…", 0f)
+            try {
+                val (masks, blur, n) = withContext(Dispatchers.Default) {
+                    il.reelcut.app.ai.BackgroundRemover.run(repo.videoFile(p), p.sourceDurationMs, projectDir) { s, f -> _audioTask.value = TaskState.Running(s, f) }
+                }
+                update { it.copy(bgRemoval = il.reelcut.app.model.BgRemoval(masks, n, il.reelcut.app.ai.BackgroundRemover.FPS, mode = mode, blurDir = blur)) }
+                _audioTask.value = TaskState.Idle
+                say("הרקע הוסר. אפשר להחליף בין צבע, טשטוש ותמונה.")
+            } catch (e: CancellationException) { _audioTask.value = TaskState.Idle; throw e
+            } catch (e: Throwable) { _audioTask.value = TaskState.Error("הסרת הרקע נכשלה: ${e.message}") }
+        }
+    }
+
+    fun setBgColor(color: Int) = update { it.copy(bgRemoval = it.bgRemoval?.copy(mode = il.reelcut.app.model.BgMode.COLOR, color = color)) }
+
+    fun setBgImage(file: File) {
+        scope.launch {
+            val name = "bg_image_${System.currentTimeMillis()}.${file.extension.ifBlank { "jpg" }}"
+            withContext(Dispatchers.IO) { file.copyTo(File(projectDir, name), overwrite = true) }
+            update { it.copy(bgRemoval = it.bgRemoval?.copy(mode = il.reelcut.app.model.BgMode.IMAGE, imageFile = name)) }
+        }
+    }
+
+    fun clearBackground() = update { it.copy(bgRemoval = null) }
+
     /** Dead-air removal: cuts long silences/breaths and joins speech with crossfades. Re-runnable, restorable. */
     fun removeSilences(clipId: String) {
         val clip = _project.value?.voiceClips?.firstOrNull { it.id == clipId } ?: return

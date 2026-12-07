@@ -39,6 +39,8 @@ data class Project(
     val cleanedAudio: String? = null,
     /** What was done to it, e.g. "ניקוי רעשים + הסרת הד". */
     val cleanedLabel: String? = null,
+    /** Background replacement behind the person (masks computed once, applied in preview and export). */
+    val bgRemoval: BgRemoval? = null,
     val originalVolume: Float = 1f,
     val duckingEnabled: Boolean = true,
     /** Original-audio gain while the voiceover speaks (0..1). */
@@ -65,6 +67,23 @@ data class Segment(
 ) {
     val durationMs: Long get() = (sourceEndMs - sourceStartMs).coerceAtLeast(0)
 }
+
+@Serializable
+enum class BgMode(val label: String) { COLOR("צבע"), BLUR("טשטוש"), IMAGE("תמונה") }
+
+/** Person masks of the source video (PNG, alpha = person) at [fps] in source time, plus how to fill the background. */
+@Serializable
+data class BgRemoval(
+    val masksDir: String,
+    val frameCount: Int,
+    val fps: Float,
+    val mode: BgMode = BgMode.BLUR,
+    val color: Int = 0xFFE0F2FE.toInt(),
+    /** Image file inside the project (IMAGE mode). */
+    val imageFile: String? = null,
+    /** Tiny frames for the blurred background (BLUR mode), same numbering as the masks. */
+    val blurDir: String? = null,
+)
 
 /** A B-roll cutaway: full-frame clip shown over the talking head while its sound continues. */
 @Serializable

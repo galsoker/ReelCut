@@ -1,6 +1,8 @@
 package il.reelcut.app.ui.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -89,6 +91,7 @@ fun EditPanel(c: EditorController, p: Project) {
     CommitSlider("עוצמת הסרטון המקורי", p.originalVolume, 0f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.update { it.copy(originalVolume = v) } }
     OutlinedButton(onClick = { c.update { it.copy(originalVolume = if (it.originalVolume > 0f) 0f else 1f) } }) { Text(if (p.originalVolume > 0f) "השתקה" else "ביטול השתקה") }
     CleanAudioCard(c, p)
+    BackgroundCard(c, p)
     Spacer(Modifier.height(8.dp))
     Text("טיפ: גררו על ציר הזמן כדי לנווט. במחשב: רווח לניגון, חיצים לקפיצה, S לפיצול.", color = TextDim, style = MaterialTheme.typography.labelSmall)
 }
@@ -206,4 +209,38 @@ private fun CleanAudioCard(c: EditorController, p: il.reelcut.app.model.Project)
         Button(onClick = { c.cleanOriginalAudio(modes) }, enabled = modes.isNotEmpty() && task !is TaskState.Running) { Text("ניקוי הקול") }
         if (p.cleanedAudio != null) OutlinedButton(onClick = { c.restoreOriginalAudio() }) { Text("החזרת המקור") }
     }
+}
+
+
+/** Background removal behind the person: blur, a colour or an image. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun BackgroundCard(c: EditorController, p: il.reelcut.app.model.Project) {
+    val task by c.audioTask.collectAsState()
+    val bg = p.bgRemoval
+    val pickImage = il.reelcut.app.platform.LocalPlatformUi.current.rememberFilePicker(listOf("image/*")) { f -> if (f != null) c.setBgImage(f) }
+    SectionTitle("הסרת רקע (AI, בלי מסך ירוק)")
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        il.reelcut.app.model.BgMode.entries.forEach { m ->
+            FilterChip(bg?.mode == m, {
+                when {
+                    m == il.reelcut.app.model.BgMode.IMAGE && bg != null -> pickImage()
+                    else -> c.removeBackground(m)
+                }
+            }, label = { Text(m.label) }, enabled = task !is TaskState.Running,
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = il.reelcut.app.ui.theme.Ink))
+        }
+    }
+    if (bg != null && bg.mode == il.reelcut.app.model.BgMode.COLOR) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            listOf(0xFFFFFFFF, 0xFFE0F2FE, 0xFF0284C7, 0xFF111111, 0xFF16A34A, 0xFFFDE68A).forEach { col ->
+                androidx.compose.foundation.layout.Box(Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(col))
+                    .border(if (bg.color == col.toInt()) 3.dp else 1.dp, if (bg.color == col.toInt()) Accent else androidx.compose.ui.graphics.Color(0x33000000), androidx.compose.foundation.shape.CircleShape)
+                    .clickable { c.setBgColor(col.toInt()) })
+            }
+        }
+    }
+    Text(if (bg == null) "הזיהוי רץ פעם אחת על כל הסרטון (בטלפון: כמה דקות לסרטון של חצי דקה). אחר כך מחליפים רקע מיד."
+        else "פעיל: ${bg.mode.label}. בתמונה: בוחרים \"תמונה\" שוב כדי להחליף.", color = TextDim, style = MaterialTheme.typography.labelSmall)
+    if (bg != null) OutlinedButton(onClick = { c.clearBackground() }) { Text("ביטול הסרת הרקע") }
 }
