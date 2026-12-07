@@ -29,7 +29,7 @@ import java.io.File
 /**
  * "מודעת AI": one tap turns the clip into a direct-response ad.
  * Rules it follows (what converts on Meta / TikTok / Reels):
- *  - Hook in the first 2–3 seconds, big and readable, above the captions.
+ *  - A hook only if the user wrote one (never invented); shown in the first 2.5 s.
  *  - Captions on every word, big, in the middle safe zone, 2–3 words at a time, the spoken word highlighted
  *    (most people watch muted).
  *  - Voice first: the voiceover is cut tight (no dead air), the original sound is muted under it, music sits low
@@ -43,7 +43,8 @@ data class AdOptions(
     val muteOriginal: Boolean = true,
     val captionPreset: CaptionPreset = CaptionPreset.HEADLINE,
     val music: MusicSynth.Spec? = MusicLibrary.tracks.first(),
-    val musicVolume: Float = 0.6f,
+    /** Iron rule: background music starts at 10% of the speech level (the user can change it). */
+    val musicVolume: Float = 0.1f,
     val hook: String = "",
     val cta: String = "לפרטים לחצו על הקישור",
     val trimVideoToVoice: Boolean = true,
@@ -67,12 +68,10 @@ fun EditorController.voiceFit(e: VoiceLibrary.Entry, tighten: Boolean): VoiceFit
 /** Conversion checklist for the current project (shown in the dialog and after building). */
 fun adChecklist(p: Project): List<Pair<Boolean, String>> {
     val dur = p.outputDurationMs
-    val hook = p.textLayers.any { it.startMs < 1000 && it.endMs >= 1500 }
     val cta = p.textLayers.any { it.endMs >= dur - 500 && it.icon != TextIcon.NONE }
     val caps = p.captionsEnabled && p.captions.isNotEmpty()
     val music = p.allMusic.isNotEmpty()
     return listOf(
-        hook to "הוק בשתי השניות הראשונות",
         caps to "כתוביות לכל המילים (רוב הצופים בלי סאונד)",
         cta to "קריאה לפעולה עם קישור ב-3 השניות האחרונות",
         music to "מוזיקת רקע נמוכה שמתנמכת כשמדברים",
@@ -135,7 +134,8 @@ suspend fun EditorController.buildAiAd(opt: AdOptions, onStage: (String, Float) 
     // 3. Hook (first 2.5 s) and call to action (last 3 s).
     onStage("מוסיף הוק וקריאה לפעולה…", 0.7f)
     val dur = p.outputDurationMs
-    val hookText = opt.hook.trim().ifBlank { lines.firstOrNull()?.words?.take(5)?.joinToString(" ") { it.text }?.trimEnd(',', '.') ?: "" }
+    // Iron rule: never invent a hook. Only the user's own text is shown.
+    val hookText = opt.hook.trim()
     val layers = p.textLayers.filterNot { it.id.startsWith("aiad_") }.toMutableList()
     if (hookText.isNotBlank()) layers += TextLayer(
         id = "aiad_hook", text = hookText, sizeFraction = 0.058f, color = 0xFF0B0B0C.toInt(),
@@ -158,7 +158,7 @@ suspend fun EditorController.buildAiAd(opt: AdOptions, onStage: (String, Float) 
         withContext(Dispatchers.IO) { cached.copyTo(target, overwrite = true) }
         p = p.copy(
             music = MusicTrack(libraryId = opt.music.id, title = opt.music.title, fileName = target.name, trackDurationMs = opt.music.durationMs,
-                volume = opt.musicVolume, autoDuck = true, duckLevel = 0.3f, loop = true, fadeOutMs = 1500),
+                volume = opt.musicVolume, autoDuck = false, duckLevel = 1f, loop = true, fadeOutMs = 1500),
             extraMusic = emptyList(),
         )
     }

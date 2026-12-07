@@ -101,7 +101,7 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
     var preset by remember { mutableStateOf(CaptionPreset.HEADLINE) }
     var category by remember { mutableStateOf(MusicCategory.ENERGETIC) }
     var music by remember { mutableStateOf<MusicSynth.Spec?>(MusicLibrary.tracks.first()) }
-    var musicVol by remember { mutableStateOf(0.6f) }
+    var musicVol by remember { mutableStateOf(0.1f) }
     var hook by remember { mutableStateOf("") }
     var cta by remember { mutableStateOf("לפרטים לחצו על הקישור") }
     var previewing by remember { mutableStateOf<String?>(null) }
@@ -225,22 +225,22 @@ fun AiAdDialog(c: EditorController, onClose: () -> Unit) {
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("עוצמה ${(musicVol * 100).roundToInt()}%", Modifier.width(96.dp), style = MaterialTheme.typography.labelMedium)
+                        Text("עוצמה ${(musicVol * 100).roundToInt()}% מהדיבור", Modifier.width(96.dp), style = MaterialTheme.typography.labelMedium)
                         Slider(musicVol, { musicVol = it }, valueRange = 0f..2f, modifier = Modifier.weight(1f))
                     }
                 }
 
                 // ---------------- hook + CTA
                 Section("4 · הוק וקריאה לפעולה")
-                AppTextField(hook, { hook = it }, Modifier.fillMaxWidth(), label = "הוק (ריק = המשפט הראשון)", singleLine = true)
+                AppTextField(hook, { hook = it }, Modifier.fillMaxWidth(), label = "הוק (רק אם תכתבו, ריק = בלי הוק)", singleLine = true)
                 Spacer(Modifier.height(6.dp))
                 AppTextField(cta, { cta = it }, Modifier.fillMaxWidth(), label = "קריאה לפעולה (3 שניות אחרונות, עם אייקון קישור)", singleLine = true)
 
                 Section("מה ה-AI עושה כדי שהמודעה תמיר")
                 listOf(
-                    "הוק גדול ב-2.5 השניות הראשונות, כי שם מחליטים אם להמשיך לצפות",
+                    "אין הוק אוטומטי: רק אם כתבתם אחד הוא מוצג ב-2.5 השניות הראשונות",
                     "כתוביות לכל מילה באמצע המסך, 2–3 מילים בכל פעם, עם הדגשת המילה המדוברת",
-                    "וויסאובר בלי שתיקות, קול מקורי מושתק, מוזיקה נמוכה שמתנמכת כשמדברים",
+                    "וויסאובר בלי שתיקות, קול מקורי מושתק, מוזיקת רקע על 10% מעוצמת הדיבור",
                     "קריאה לפעולה עם אייקון קישור בסוף, בתוך האזור הבטוח",
                     "הסרטון מתקצר לאורך הוויסאובר, והסוף נעלם בהדרגה",
                 ).forEach { CheckRow(true, it) }
