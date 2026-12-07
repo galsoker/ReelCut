@@ -98,8 +98,8 @@ android {
         applicationId = "il.reelcut.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
+        versionName = "2.2." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         ndk { abiFilters += listOf("arm64-v8a") } // real phones; add "x86_64" to test on an emulator
         externalNativeBuild {
             cmake {
@@ -114,12 +114,23 @@ android {
             version = "3.22.1"
         }
     }
+    signingConfigs {
+        // CI writes the release keystore to this path (from repo secrets, or a cached key as fallback).
+        val ks = System.getenv("REELCUT_KEYSTORE")?.let { file(it) }
+        if (ks != null && ks.exists()) create("release") {
+            storeFile = ks
+            storePassword = System.getenv("REELCUT_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("REELCUT_KEY_ALIAS") ?: "reelcut"
+            keyPassword = System.getenv("REELCUT_KEYSTORE_PASSWORD")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug") // replace with your own keystore for Google Play
+            // Same key on every build, so updates install over the old version and drafts survive.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -167,7 +178,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "ReelCut"
-            packageVersion = "2.0.0"
+            packageVersion = "2.2." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
             description = "Short-video editor with offline Hebrew captions"
             vendor = "ReelCut"
             appResourcesRootDir.set(layout.projectDirectory.dir("desktopResources"))

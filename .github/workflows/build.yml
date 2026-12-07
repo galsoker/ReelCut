@@ -55,6 +55,32 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+      - name: Restore release signing key
+        id: keycache
+        uses: actions/cache@v4
+        with:
+          path: ~/.reelcut-keystore
+          key: reelcut-release-keystore-v1
+      - name: Prepare release signing key
+        env:
+          KS_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p ~/.reelcut-keystore
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > ~/.reelcut-keystore/release.jks
+            echo "$KS_PASS" > ~/.reelcut-keystore/pass
+            echo "Using keystore from repository secrets"
+          elif [ ! -f ~/.reelcut-keystore/release.jks ]; then
+            P=$(openssl rand -hex 16); echo "$P" > ~/.reelcut-keystore/pass
+            keytool -genkeypair -keystore ~/.reelcut-keystore/release.jks -alias reelcut -keyalg RSA -keysize 4096 -validity 10000 \
+              -storepass "$P" -keypass "$P" -dname "CN=ReelCut, O=ReelCut, C=IL"
+            echo "Generated a new cached keystore (add RELEASE_KEYSTORE_B64 secret to make it permanent)"
+          fi
+          echo "::add-mask::$(cat ~/.reelcut-keystore/pass)"
+          echo "REELCUT_KEYSTORE=$HOME/.reelcut-keystore/release.jks" >> $GITHUB_ENV
+          echo "REELCUT_KEYSTORE_PASSWORD=$(cat ~/.reelcut-keystore/pass)" >> $GITHUB_ENV
+          keytool -list -v -keystore ~/.reelcut-keystore/release.jks -storepass "$(cat ~/.reelcut-keystore/pass)" | grep SHA256: | head -1
       - name: Build release APK
         run: ./gradlew :composeApp:assembleRelease --stacktrace
       - name: Check JNI classes survived R8
@@ -131,6 +157,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v2.1.${{ github.run_number }}" out/* --repo "${{ github.repository }}" --latest \
-            --title "רילקאט 2.1 (בנייה ${{ github.run_number }})" \
+          gh release create "v2.2.${{ github.run_number }}" out/* --repo "${{ github.repository }}" --latest \
+            --title "רילקאט 2.2 (בנייה ${{ github.run_number }})" \
             --notes "קבצי התקנה: אנדרואיד (APK), Windows (MSI), Mac (DMG), Linux (DEB). חינם, בלי חשבון ובלי סימן מים."
