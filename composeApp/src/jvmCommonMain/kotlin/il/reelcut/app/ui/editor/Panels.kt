@@ -107,11 +107,21 @@ private val looks = listOf(
 @Composable
 fun FiltersPanel(c: EditorController, p: Project) {
     SectionTitle("מראה מוכן")
-    ChipRow(looks, looks.firstOrNull { it.f == p.filters }, { it.name }) { lk -> c.update { it.copy(filters = lk.f) } }
+    ChipRow(looks, looks.firstOrNull { it.f == p.filters.copy(sharpen = 0f, denoise = 0f, lowLight = 0f) }, { it.name }) { lk ->
+        c.update { it.copy(filters = lk.f.copy(sharpen = it.filters.sharpen, denoise = it.filters.denoise, lowLight = it.filters.lowLight)) }
+    }
     SectionTitle("כוונון")
     CommitSlider("בהירות", p.filters.brightness, -0.5f..0.5f, { "${(it * 200).roundToInt()}" }) { v -> c.update { it.copy(filters = it.filters.copy(brightness = v)) } }
     CommitSlider("ניגודיות", p.filters.contrast, -0.5f..0.5f, { "${(it * 200).roundToInt()}" }) { v -> c.update { it.copy(filters = it.filters.copy(contrast = v)) } }
     CommitSlider("רוויה", p.filters.saturation, -100f..100f, { "${it.roundToInt()}" }) { v -> c.update { it.copy(filters = it.filters.copy(saturation = v)) } }
+    SectionTitle("שיפור איכות (AI)")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { c.update { it.copy(filters = it.filters.copy(sharpen = 0.5f, denoise = 0.4f, lowLight = 0f)) } }) { Text("שיפור אוטומטי") }
+        OutlinedButton(onClick = { c.update { it.copy(filters = it.filters.copy(sharpen = 0.35f, denoise = 0.6f, lowLight = 0.6f)) } }) { Text("צילום חשוך") }
+    }
+    CommitSlider("חדות", p.filters.sharpen, 0f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.update { it.copy(filters = it.filters.copy(sharpen = v)) } }
+    CommitSlider("ניקוי גרעיניות", p.filters.denoise, 0f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.update { it.copy(filters = it.filters.copy(denoise = v)) } }
+    CommitSlider("הבהרת צילום חשוך", p.filters.lowLight, 0f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.update { it.copy(filters = it.filters.copy(lowLight = v)) } }
     SectionTitle("תנועה ומעברים")
     SwitchRow("כניסה מהשחור (Fade-in)", p.motion.fadeIn) { b -> c.update { it.copy(motion = it.motion.copy(fadeIn = b)) } }
     SwitchRow("יציאה לשחור (Fade-out)", p.motion.fadeOut) { b -> c.update { it.copy(motion = it.motion.copy(fadeOut = b)) } }

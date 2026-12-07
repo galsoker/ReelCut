@@ -48,4 +48,15 @@ fun main(args: Array<String>) {
         if (gw.isEmpty() || bad.size > gw.size / 5) { System.err.println("TIMING CHECK FAILED"); kotlin.system.exitProcess(1) }
     }
     engine.close()
+    // 3) Background removal model loads and runs in ONNX Runtime (same version as the app)
+    val seg = File(File(args[0]).parentFile, "seg/modnet.onnx")
+    if (seg.exists()) {
+        val m = il.reelcut.app.ai.OnnxMatting(seg, 4)
+        val w = 288; val h = 512
+        val t0 = System.nanoTime()
+        val a = m.alpha(FloatArray(3 * w * h) { -0.2f }, w, h)
+        println("MATTING: ${a.size} values (expected ${w * h}) in ${(System.nanoTime() - t0) / 1_000_000} ms, range ${a.minOrNull()}..${a.maxOrNull()}")
+        m.close()
+        if (a.size != w * h) { System.err.println("MATTING CHECK FAILED"); kotlin.system.exitProcess(1) }
+    } else println("MATTING: model not found at $seg")
 }

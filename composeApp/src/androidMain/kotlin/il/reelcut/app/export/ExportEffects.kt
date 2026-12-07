@@ -57,6 +57,7 @@ object ExportEffects {
         if (f.brightness != 0f) add(Brightness(f.brightness.coerceIn(-1f, 1f)))
         if (f.contrast != 0f) add(Contrast(f.contrast.coerceIn(-1f, 1f)))
         if (f.saturation != 0f) add(HslAdjustment.Builder().adjustSaturation(f.saturation.coerceIn(-100f, 100f)).build())
+        if (f.enhanced) add(EnhanceEffect(f.sharpen, f.denoise, f.lowLight))
     }
 
     fun forItem(

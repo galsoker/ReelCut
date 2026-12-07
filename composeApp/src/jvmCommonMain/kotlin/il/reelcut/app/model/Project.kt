@@ -358,7 +358,13 @@ data class MusicTrack(
 )
 
 @Serializable
-data class ColorFilters(val brightness: Float = 0f, val contrast: Float = 0f, val saturation: Float = 0f)
+data class ColorFilters(
+    val brightness: Float = 0f, val contrast: Float = 0f, val saturation: Float = 0f,
+    /** Video enhance 0..1: sharpen (unsharp mask), denoise (edge-aware smoothing), low light (shadow lift). */
+    val sharpen: Float = 0f, val denoise: Float = 0f, val lowLight: Float = 0f,
+) {
+    val enhanced: Boolean get() = sharpen > 0f || denoise > 0f || lowLight > 0f
+}
 
 @Serializable
 data class MotionEffects(val fadeIn: Boolean = false, val fadeOut: Boolean = false, val slowZoom: Boolean = false)

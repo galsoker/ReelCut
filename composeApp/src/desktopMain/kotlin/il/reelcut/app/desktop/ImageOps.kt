@@ -26,6 +26,7 @@ object ImageOps {
 
     /** Brightness / contrast / saturation, and fade-to-black, in place on a TYPE_3BYTE_BGR image. */
     fun applyColor(img: BufferedImage, f: ColorFilters, fade: Float) {
+        if (f.enhanced) enhance(img, f)
         if (f.brightness == 0f && f.contrast == 0f && f.saturation == 0f && fade >= 1f) return
         val data = (img.raster.dataBuffer as DataBufferByte).data
         val lut = IntArray(256) { v ->
@@ -48,6 +49,30 @@ object ImageOps {
             data[i + 1] = (g * fade).roundToInt().coerceIn(0, 255).toByte()
             data[i + 2] = (r * fade).roundToInt().coerceIn(0, 255).toByte()
             i += 3
+        }
+    }
+
+    /** Same maths as the Android GPU effect: edge-aware denoise, unsharp mask, low-light gamma. 3-byte BGR images. */
+    fun enhance(img: BufferedImage, f: ColorFilters) {
+        val buf = img.raster.dataBuffer as? DataBufferByte ?: return
+        val d = buf.data
+        val w = img.width; val h = img.height
+        if (d.size < w * h * 3) return
+        val src = d.copyOf()
+        val gamma = 1.0 - 0.45 * f.lowLight
+        val lut = IntArray(256) { v -> (Math.pow(v / 255.0, gamma) * 255).roundToInt().coerceIn(0, 255) }
+        for (y in 1 until h - 1) for (x in 1 until w - 1) {
+            val o = (y * w + x) * 3
+            for (ch in 0..2) {
+                var s = 0
+                for (dy in -1..1) { val r = ((y + dy) * w + x - 1) * 3 + ch; s += (src[r].toInt() and 0xFF) + (src[r + 3].toInt() and 0xFF) + (src[r + 6].toInt() and 0xFF) }
+                val c = (src[o + ch].toInt() and 0xFF).toFloat(); val blur = s / 9f
+                val diff = kotlin.math.abs(c - blur) / 255f
+                val edge = ((diff - 0.03f) / 0.12f).coerceIn(0f, 1f)
+                var v = c + (blur - c) * f.denoise * (1f - edge * edge * (3 - 2 * edge))
+                v += f.sharpen * 1.4f * (v - blur)
+                d[o + ch] = lut[v.roundToInt().coerceIn(0, 255)].toByte()
+            }
         }
     }
 }
