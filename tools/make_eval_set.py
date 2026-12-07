@@ -49,7 +49,7 @@ def refine(pcm, words):
     for w, s, e in words:
         a, b = int(s / 5), min(int(e / 5), n)
         idx = np.nonzero(loud[a:b])[0]
-        if len(idx): out.append([w, (a + idx[0]) * 5, (a + idx[-1] + 1) * 5])
+        if len(idx): out.append([w, int(a + idx[0]) * 5, int(a + idx[-1] + 1) * 5])
         else: out.append([w, s, e])
     return out
 
