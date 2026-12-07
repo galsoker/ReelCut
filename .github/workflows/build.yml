@@ -199,7 +199,7 @@ jobs:
 
   release:
     name: Publish downloads (GitHub Release)
-    needs: [ android, desktop ]
+    needs: [ android, android-emulator, desktop ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
