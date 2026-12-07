@@ -1,12 +1,26 @@
 package il.reelcut.app.android
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Presentation
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import il.reelcut.app.engine.TimeMapper
 import il.reelcut.app.export.ExportEffects
 import il.reelcut.app.model.ColorFilters
@@ -27,8 +41,15 @@ import kotlin.math.abs
 
 /** Preview on Android: ExoPlayer for the clips (with the same GL color effects as export) + one for the background mix. */
 @OptIn(UnstableApi::class)
-class ExoPreviewPlayer(context: Context) : PreviewPlayer {
-    val exo: ExoPlayer = ExoPlayer.Builder(context).build()
+class ExoPreviewPlayer(private val context: Context) : PreviewPlayer {
+    // Larger look-ahead so the next clip of a jump-cut edit is already decoded when the cut arrives.
+    val exo: ExoPlayer = ExoPlayer.Builder(context)
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(15_000, 50_000, 500, 1_000)
+                .setBackBuffer(10_000, true)
+                .build()
+        ).build()
     private val bg: ExoPlayer = ExoPlayer.Builder(context).build()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var mapper = TimeMapper(emptyList())
@@ -37,6 +58,8 @@ class ExoPreviewPlayer(context: Context) : PreviewPlayer {
     private var effectsActive = false
     private var onEnded: () -> Unit = {}
     private var bgVolume = 1f
+    private var proxyJob: Transformer? = null
+    private var proxySource: File? = null
 
     private val _pos = MutableStateFlow(0L); override val positionMs: StateFlow<Long> = _pos
     private val _playing = MutableStateFlow(false); override val playing: StateFlow<Boolean> = _playing
@@ -66,14 +89,15 @@ class ExoPreviewPlayer(context: Context) : PreviewPlayer {
     private fun syncBg(force: Boolean) {
         if (bg.mediaItemCount == 0) return
         val pos = current()
-        if (force || abs(bg.currentPosition - pos) > 120) bg.seekTo(pos)
+        if (force || abs(bg.currentPosition - pos) > 250) bg.seekTo(pos)
         bg.volume = bgVolume
     }
 
     override fun load(video: File, segments: List<Segment>, startAtMs: Long) {
         this.video = video; this.segments = segments
         mapper = TimeMapper(segments)
-        val uri = Uri.fromFile(video)
+        val src = proxyFile(video).takeIf { it.exists() && it.length() > 0 } ?: video.also { ensureProxy(it) }
+        val uri = Uri.fromFile(src)
         val wasPlaying = exo.isPlaying
         exo.setMediaItems(segments.map { s ->
             MediaItem.Builder().setUri(uri).setClippingConfiguration(
@@ -84,6 +108,69 @@ class ExoPreviewPlayer(context: Context) : PreviewPlayer {
         seekTo(startAtMs)
         if (wasPlaying) exo.play()
     }
+
+    /**
+     * Phone videos have a keyframe only every ~1 s at full resolution, so every cut makes the decoder
+     * run from the previous keyframe → a visible freeze at each transition. Like VN/CapCut we play a
+     * low-res proxy with dense keyframes (same timeline), made once in the background and cached.
+     */
+    private fun proxyFile(video: File): File {
+        val key = (video.absolutePath + ":" + video.length() + ":" + video.lastModified()).hashCode().toUInt().toString(16)
+        return File(File(context.cacheDir, "proxy").apply { mkdirs() }, "p2_$key.mp4")
+    }
+
+    private fun ensureProxy(video: File) {
+        if (proxySource == video) return
+        proxyJob?.cancel(); proxyJob = null
+        proxySource = video
+        val out = proxyFile(video)
+        val tmp = File(out.parentFile, out.name + ".tmp")
+        val (w, h) = proxySize(video) ?: return
+        Handler(Looper.getMainLooper()).post {
+            if (proxySource != video) return@post
+            runCatching {
+                val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(video)))
+                    .setEffects(Effects(emptyList(), listOf(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT))))
+                    .build()
+                val t = Transformer.Builder(context)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setEncoderFactory(
+                        DefaultEncoderFactory.Builder(context)
+                            .setRequestedVideoEncoderSettings(
+                                VideoEncoderSettings.Builder().setBitrate(3_000_000).setiFrameIntervalSeconds(0.2f).build()
+                            )
+                            .setEnableFallback(true)
+                            .build()
+                    )
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            proxyJob = null
+                            if (tmp.renameTo(out) && this@ExoPreviewPlayer.video == video) load(video, segments, _pos.value)
+                        }
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            proxyJob = null; tmp.delete()
+                        }
+                    })
+                    .build()
+                proxyJob = t
+                t.start(item, tmp.absolutePath)
+            }
+        }
+    }
+
+    /** Display size scaled so the long side is 960 px (even numbers); null if the file has no video. */
+    private fun proxySize(video: File): Pair<Int, Int>? = runCatching {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(video.absolutePath)
+            var w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: return null
+            var h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: return null
+            val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toInt() ?: 0
+            if (rot % 180 != 0) { val t = w; w = h; h = t }
+            val k = minOf(1f, 960f / maxOf(w, h))
+            (((w * k).toInt() / 2) * 2).coerceAtLeast(2) to (((h * k).toInt() / 2) * 2).coerceAtLeast(2)
+        } finally { r.release() }
+    }.getOrNull()
 
     override fun setBackgroundTrack(file: File?) {
         if (file == null) { bg.clearMediaItems(); return }
@@ -114,7 +201,11 @@ class ExoPreviewPlayer(context: Context) : PreviewPlayer {
     }
 
     override fun setOnEnded(callback: () -> Unit) { onEnded = callback }
-    override fun release() { scope.cancel(); exo.release(); bg.release() }
+    override fun release() {
+        scope.cancel(); exo.release(); bg.release()
+        proxySource = null
+        proxyJob?.let { t -> Handler(Looper.getMainLooper()).post { t.cancel() } }; proxyJob = null
+    }
 }
 
 class ExoAudioPreview(context: Context) : AudioPreview {
