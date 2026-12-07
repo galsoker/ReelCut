@@ -100,7 +100,8 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
         versionName = "2.2." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
-        ndk { abiFilters += listOf("arm64-v8a") } // real phones; add "x86_64" to test on an emulator
+        // Real phones: arm64. CI also builds an x86_64 copy (-Pabis=x86_64) for the emulator self-test.
+        ndk { abiFilters += (project.findProperty("abis")?.toString()?.split(",") ?: listOf("arm64-v8a")) }
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_shared")

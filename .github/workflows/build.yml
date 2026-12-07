@@ -119,6 +119,12 @@ jobs:
         with:
           name: ReelCut-android
           path: composeApp/build/outputs/apk/release/*.apk
+      - name: x86_64 copy for the emulator self-test (not published)
+        run: ./gradlew :composeApp:assembleRelease -Pabis=x86_64 --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReelCut-android-x86_64-test
+          path: composeApp/build/outputs/apk/release/*.apk
 
 
   android-emulator:
@@ -134,7 +140,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: actions/download-artifact@v4
         with:
-          name: ReelCut-android
+          name: ReelCut-android-x86_64-test
           path: apk
       - uses: actions/download-artifact@v4
         with:
