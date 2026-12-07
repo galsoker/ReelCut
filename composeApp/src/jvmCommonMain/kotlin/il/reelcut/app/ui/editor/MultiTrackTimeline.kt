@@ -92,11 +92,11 @@ import il.reelcut.app.ui.theme.Surface2
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
 
-private val VideoColor = Color(0xFF2A2A33)
-private val TextColor = Color(0xFF7C4DFF)
-private val VoiceColor = Color(0xFF2FB463)
-private val MusicColor = Color(0xFF00A9A0)
-private val CaptionColor = Color(0xFFE8B800)
+private val VideoColor = Color(0xFFCFD8DF)
+private val TextColor = Color(0xFF111111)
+private val VoiceColor = Color(0xFF16A34A)
+private val MusicColor = Color(0xFF0284C7)
+private val CaptionColor = Color(0xFF7DD3FC)
 
 /** One bar on a track. */
 private data class Item(val sel: TimelineSel, val start: Long, val end: Long, val label: String, val color: Color)
@@ -151,7 +151,7 @@ fun MultiTrackTimeline(c: EditorController, p: Project, position: Long, height: 
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(
-            Modifier.fillMaxWidth().height(height).background(Color(0xFF121218))
+            Modifier.fillMaxWidth().height(height).background(Color(0xFFF1F7FB))
                 .pointerInput(Unit) {
                     // Two-finger pinch zooms; one finger is left to the scroller and the bars.
                     awaitEachGesture {
@@ -186,16 +186,16 @@ fun MultiTrackTimeline(c: EditorController, p: Project, position: Long, height: 
                         voice.forEach { row -> Track(26.dp) { row.forEach { Bar(c, it, sel, pxPerMs, halfPx, 26.dp) } } }
                         music.forEach { row -> Track(26.dp) { row.forEach { Bar(c, it, sel, pxPerMs, halfPx, 26.dp) } } }
                         if (text.isEmpty() && voice.isEmpty() && music.isEmpty())
-                            Text("טקסט, הקלטות ומוזיקה יופיעו כאן כשכבות", Modifier.offset { IntOffset(halfPx.toInt(), 0) }, color = Color(0xFF77778A), fontSize = 12.sp)
+                            Text("טקסט, הקלטות ומוזיקה יופיעו כאן כשכבות", Modifier.offset { IntOffset(halfPx.toInt(), 0) }, color = Color(0xFF55606B), fontSize = 12.sp)
                     }
                 }
             }
             // fixed playhead
-            Box(Modifier.align(Alignment.TopCenter).width(2.dp).fillMaxHeight().background(Color.White))
+            Box(Modifier.align(Alignment.TopCenter).width(2.dp).fillMaxHeight().background(Color(0xFF0B0B0C)))
             // zoom buttons
-            Row(Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(RoundedCornerShape(50)).background(Color(0xCC22222B))) {
-                TextButton(onClick = { dpPerSec = (dpPerSec / 1.5f).coerceAtLeast(8f) }) { Text("−", color = Color.White, fontSize = 18.sp) }
-                TextButton(onClick = { dpPerSec = (dpPerSec * 1.5f).coerceAtMost(400f) }) { Text("+", color = Color.White, fontSize = 18.sp) }
+            Row(Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(RoundedCornerShape(50)).background(Color(0xE6FFFFFF))) {
+                TextButton(onClick = { dpPerSec = (dpPerSec / 1.5f).coerceAtLeast(8f) }) { Text("−", color = Color(0xFF0B0B0C), fontSize = 18.sp) }
+                TextButton(onClick = { dpPerSec = (dpPerSec * 1.5f).coerceAtMost(400f) }) { Text("+", color = Color(0xFF0B0B0C), fontSize = 18.sp) }
             }
         }
     }
@@ -213,7 +213,7 @@ private fun Ruler(total: Long, pxPerMs: Float, halfPx: Float) {
         while (t <= total) {
             val x = halfPx + t * pxPerMs
             val major = t % (stepMs * 2) == 0L
-            drawLine(Color(0xFF55556A), Offset(x, if (major) 0f else size.height * 0.5f), Offset(x, size.height), strokeWidth = 2f)
+            drawLine(Color(0xFF9FB0BD), Offset(x, if (major) 0f else size.height * 0.5f), Offset(x, size.height), strokeWidth = 2f)
             t += stepMs
         }
     }
@@ -248,7 +248,7 @@ private fun Bar(
     Box(
         Modifier.offset { IntOffset(x.roundToInt(), 0) }.width(with(density) { w.toDp() }).height(h)
             .padding(horizontal = 1.dp).clip(RoundedCornerShape(6.dp)).background(item.color)
-            .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
+            .then(if (selected) Modifier.border(2.dp, Color(0xFF0B0B0C), RoundedCornerShape(6.dp)) else Modifier)
             .pointerInput(item.sel) { detectTapGestures { c.select(if (c.timelineSel.value == item.sel) null else item.sel) } }
             .then(if (selected && canMove) Modifier.pointerInput(item.sel) {
                 var acc = 0f
@@ -277,12 +277,12 @@ private fun Bar(
 private fun Handle(modifier: Modifier, onStart: () -> Unit, onDrag: (Float) -> Unit) {
     val cb by rememberUpdatedState(onDrag)
     Box(
-        modifier.width(12.dp).fillMaxHeight().background(Color.White)
+        modifier.width(12.dp).fillMaxHeight().background(Color(0xFF0B0B0C))
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(onDragStart = { onStart() }) { change, dx -> change.consume(); cb(dx) }
             },
         contentAlignment = Alignment.Center,
-    ) { Box(Modifier.width(2.dp).height(10.dp).background(Color(0xFF888899))) }
+    ) { Box(Modifier.width(2.dp).height(10.dp).background(Color.White)) }
 }
 
 /** Actions for the selected bar (replaces nothing: sits between the timeline and the tool panel). */
@@ -311,7 +311,7 @@ fun TimelineActions(c: EditorController, p: Project) {
         }
         val vol = when (s.kind) {
             TrackKind.VOICE -> p.voiceClips.firstOrNull { it.id == s.id }?.gain?.let { it to 2f }
-            TrackKind.MUSIC -> p.allMusic.firstOrNull { it.id == s.id }?.volume?.let { it to 1f }
+            TrackKind.MUSIC -> p.allMusic.firstOrNull { it.id == s.id }?.volume?.let { it to 2f }
             else -> null
         }
         if (vol != null) Row(verticalAlignment = Alignment.CenterVertically) {

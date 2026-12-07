@@ -284,7 +284,8 @@ data class MusicTrack(
     val endInTrackMs: Long? = null,
     /** Repeat the trimmed part until the video ends. */
     val loop: Boolean = true,
-    val volume: Float = 0.35f,
+    /** 0..2 (200% = twice as loud; a soft limiter stops clipping). */
+    val volume: Float = 0.5f,
     /** Lower the music while anyone speaks (voiceover or speech in the original video). */
     val autoDuck: Boolean = true,
     val duckLevel: Float = 0.3f,

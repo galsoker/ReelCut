@@ -2,7 +2,7 @@ package il.reelcut.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
@@ -13,14 +13,17 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import il.reelcut.app.render.AppFonts
 
-val Accent = Color(0xFFFF2D6F)
-val Accent2 = Color(0xFF7C4DFF)
-val Bg = Color(0xFF0E0E12)
-val Surface1 = Color(0xFF17171D)
-val Surface2 = Color(0xFF22222B)
-val Line = Color(0xFF5A5A66)
-val TextDim = Color(0xFFA0A0AE)
-val Green = Color(0xFF34C759)
+// Light palette: sky blue (תכלת), white and black.
+val Accent = Color(0xFF0284C7)       // sky blue, white text on it reads well
+val Accent2 = Color(0xFF111111)      // black for secondary actions
+val AccentSoft = Color(0xFFE0F2FE)   // pale sky for selected / highlighted areas
+val Bg = Color(0xFFFFFFFF)
+val Surface1 = Color(0xFFF5F9FC)
+val Surface2 = Color(0xFFE8F4FB)
+val Line = Color(0xFFB8C7D3)
+val Ink = Color(0xFF0B0B0C)
+val TextDim = Color(0xFF55606B)
+val Green = Color(0xFF16A34A)
 
 private fun typography(): Typography {
     val base = Typography()
@@ -43,11 +46,13 @@ private fun typography(): Typography {
 @Composable
 fun ReelCutTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Accent, onPrimary = Color.White, secondary = Accent2, background = Bg,
-            surface = Surface1, surfaceVariant = Surface2, onSurface = Color.White, onSurfaceVariant = TextDim,
+        colorScheme = lightColorScheme(
+            primary = Accent, onPrimary = Color.White, secondary = Accent2, onSecondary = Color.White,
+            primaryContainer = AccentSoft, onPrimaryContainer = Ink, secondaryContainer = AccentSoft, onSecondaryContainer = Ink,
+            background = Bg, onBackground = Ink,
+            surface = Bg, surfaceVariant = Surface2, onSurface = Ink, onSurfaceVariant = TextDim,
             surfaceContainer = Surface1, surfaceContainerHigh = Surface2, surfaceContainerHighest = Surface2,
-            surfaceContainerLow = Surface1, outline = Line,
+            surfaceContainerLow = Surface1, surfaceContainerLowest = Bg, outline = Line, outlineVariant = Line,
         ),
         typography = typography(),
     ) {

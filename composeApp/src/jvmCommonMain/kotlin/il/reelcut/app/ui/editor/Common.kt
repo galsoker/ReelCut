@@ -82,7 +82,7 @@ fun ColorRow(selected: Int, onPick: (Int) -> Unit, alphaOverride: Int? = null) {
             val isSel = (selected and 0x00FFFFFF) == (c and 0x00FFFFFF)
             Box(
                 Modifier.size(34.dp).clip(CircleShape).background(Color(c))
-                    .border(BorderStroke(if (isSel) 3.dp else 1.dp, if (isSel) Accent else Color(0x55FFFFFF)), CircleShape)
+                    .border(BorderStroke(if (isSel) 3.dp else 1.dp, if (isSel) Accent else Color(0x55000000)), CircleShape)
                     .clickable { onPick(color) }
             )
         }

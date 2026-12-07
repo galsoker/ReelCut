@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -127,6 +129,8 @@ fun EditorScreen(projectId: String, onBack: () -> Unit) {
         else CompactLayout(c, p, position, tab, onBack = close, onExport = { showExport = true })
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 90.dp))
     }
+    val aiAd by c.showAiAd.collectAsState()
+    if (aiAd) AiAdDialog(c) { c.showAiAd.value = false }
     if (showExport) ExportDialog(c, p, onDismiss = { showExport = false; runCatching { focus.requestFocus() } })
     if (showKeys) ShortcutsDialog { showKeys = false }
     EditorTour()
@@ -176,10 +180,16 @@ private fun TopBar(c: EditorController, onBack: () -> Unit, onExport: () -> Unit
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "חזרה") }
         IconButton(onClick = c::undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "ביטול פעולה (Ctrl+Z)") }
         IconButton(onClick = c::redo, enabled = canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "חזרה על פעולה (Ctrl+Y)") }
-        IconButton(onClick = { c.showSafeZones.value = !safe }) { Icon(if (safe) Icons.Default.GridOn else Icons.Default.GridOff, "אזורים בטוחים", tint = if (safe) Accent else TextDim) }
+        if (onKeys != null) IconButton(onClick = { c.showSafeZones.value = !safe }) { Icon(if (safe) Icons.Default.GridOn else Icons.Default.GridOff, "אזורים בטוחים", tint = if (safe) Accent else TextDim) }
         if (onKeys != null) IconButton(onClick = onKeys) { Icon(Icons.Default.Keyboard, "קיצורי מקלדת", tint = TextDim) }
         Spacer(Modifier.weight(1f))
-        Button(onClick = onExport, colors = ButtonDefaults.buttonColors(containerColor = Accent), shape = RoundedCornerShape(50)) {
+        Button(onClick = { c.showAiAd.value = true }, colors = ButtonDefaults.buttonColors(containerColor = il.reelcut.app.ui.theme.Accent2), shape = RoundedCornerShape(50),
+            contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+            Text("מודעת AI", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
+        Spacer(Modifier.width(6.dp))
+        Button(onClick = onExport, colors = ButtonDefaults.buttonColors(containerColor = Accent), shape = RoundedCornerShape(50), contentPadding = PaddingValues(horizontal = 16.dp)) {
             Text("ייצוא", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
         }
     }
@@ -224,7 +234,7 @@ private fun CompactLayout(c: EditorController, p: Project, position: Long, tab: 
         Column(Modifier.fillMaxWidth().weight(0.8f, fill = true).heightIn(max = 230.dp).background(Surface1).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             Panel(c, p, position, tab)
         }
-        NavigationBar(containerColor = Color(0xFF101015), tonalElevation = 0.dp) {
+        NavigationBar(containerColor = il.reelcut.app.ui.theme.Surface1, tonalElevation = 0.dp) {
             EditorTab.entries.forEach { t ->
                 NavigationBarItem(
                     selected = t == tab, onClick = { c.tab.value = t },
@@ -242,7 +252,7 @@ private fun WideLayout(c: EditorController, p: Project, position: Long, tab: Edi
     Column(Modifier.fillMaxSize()) {
         TopBar(c, onBack, onExport, onKeys)
         Row(Modifier.weight(1f).fillMaxWidth()) {
-            NavigationRail(containerColor = Color(0xFF101015)) {
+            NavigationRail(containerColor = il.reelcut.app.ui.theme.Surface1) {
                 EditorTab.entries.forEachIndexed { i, t ->
                     NavigationRailItem(
                         selected = t == tab, onClick = { c.tab.value = t },

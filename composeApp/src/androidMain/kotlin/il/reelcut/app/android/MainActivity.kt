@@ -16,7 +16,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ReelCutAndroid.ensurePlatform(this)
-        enableEdgeToEdge()
+        // Light UI: dark status/navigation bar icons.
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.light(android.graphics.Color.WHITE, android.graphics.Color.BLACK),
+            navigationBarStyle = androidx.activity.SystemBarStyle.light(android.graphics.Color.WHITE, android.graphics.Color.BLACK),
+        )
         if (intent?.getBooleanExtra("reelcut_selftest", false) == true) SelfTest.run(this)
         setContent {
             CompositionLocalProvider(LocalPlatformUi provides AndroidPlatformUi) {

@@ -68,7 +68,7 @@ fun MusicPanel(c: EditorController, p: Project) {
                 valueRange = 0f..m.trackDurationMs.toFloat().coerceAtLeast(1f))
         }
         SwitchRow("לופ אוטומטי לכל אורך הסרטון", m.loop) { b -> c.updateMusic { it.copy(loop = b) } }
-        CommitSlider("עוצמת מוזיקה", m.volume, 0f..1f, { "${(it * 100).roundToInt()}%" }) { v -> c.updateMusic { it.copy(volume = v) } }
+        CommitSlider("עוצמת מוזיקה (עד פי 2)", m.volume, 0f..2f, { "${(it * 100).roundToInt()}%" }) { v -> c.updateMusic { it.copy(volume = v) } }
         SwitchRow("איזון אוטומטי (Ducking)", m.autoDuck, "המוזיקה יורדת כשמישהו מדבר: וייסאובר או דיבור בסרטון") { b -> c.updateMusic { it.copy(autoDuck = b) } }
         if (m.autoDuck) CommitSlider("עוצמה בזמן דיבור", m.duckLevel, 0.05f..0.8f, { "${(it * 100).roundToInt()}%" }) { v -> c.updateMusic { it.copy(duckLevel = v) } }
         CommitSlider("דהייה בסוף", m.fadeOutMs.toFloat(), 0f..4000f, { "%.1f שנ'".format(it / 1000f) }) { v -> c.updateMusic { it.copy(fadeOutMs = v.toLong()) } }

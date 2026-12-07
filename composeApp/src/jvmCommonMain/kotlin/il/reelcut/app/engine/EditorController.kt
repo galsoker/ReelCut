@@ -67,7 +67,7 @@ sealed interface RecordState {
 class EditorController(val projectId: String, val models: ModelManager) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val repo = ProjectRepository()
+    internal val repo = ProjectRepository()
     val player: PreviewPlayer = Platform.services.createPlayer()
     val audioPreview = Platform.services.createAudioPreview()
 
@@ -456,6 +456,9 @@ class EditorController(val projectId: String, val models: ModelManager) {
 
     /** Dragging a caption in the preview moves only that caption (default) or all of them. */
     val dragAllCaptions = MutableStateFlow(false)
+
+    /** The "מודעת AI" dialog is open. */
+    val showAiAd = MutableStateFlow(false)
 
     /** Item selected on the multi-track timeline. */
     val timelineSel = MutableStateFlow<TimelineSel?>(null)
