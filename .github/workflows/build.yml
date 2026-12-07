@@ -57,6 +57,14 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
       - name: Build release APK
         run: ./gradlew :composeApp:assembleRelease --stacktrace
+      - name: Check JNI classes survived R8
+        run: |
+          APK=$(ls composeApp/build/outputs/apk/release/*.apk | head -1)
+          mkdir -p /tmp/dex && unzip -o -q "$APK" 'classes*.dex' -d /tmp/dex
+          for c in ai/onnxruntime/OnnxTensor ai/onnxruntime/OrtException ai/onnxruntime/TensorInfo ai/onnxruntime/OrtSession\$Result il/reelcut/app/whisper/WhisperLib; do
+            strings -a /tmp/dex/classes*.dex | grep -q "L$c;" || { echo "MISSING $c"; exit 1; }
+          done
+          echo "JNI classes OK"
       - uses: actions/upload-artifact@v4
         with:
           name: ReelCut-android

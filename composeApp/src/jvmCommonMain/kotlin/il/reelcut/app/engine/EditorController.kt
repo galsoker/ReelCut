@@ -247,7 +247,7 @@ class EditorController(val projectId: String, val models: ModelManager) {
         val p = _project.value ?: return
         transcribeJob?.cancel()
         transcribeJob = scope.launch {
-            val builtIn = models.builtIn.value ?: Platform.services.fastModelDir().also { models.setBuiltIn(it) }
+            val builtIn = models.builtIn.value ?: runCatching { Platform.services.fastModelDir() }.getOrNull().also { models.setBuiltIn(it) }
             val big = models.readyModel()?.first
             val (model, fast) = when {
                 accurate && big != null -> big to false
@@ -268,7 +268,7 @@ class EditorController(val projectId: String, val models: ModelManager) {
                 say(if (lines.isEmpty()) "לא זוהה דיבור בסרטון" else "נוצרו ${lines.size} שורות כתוביות תוך ${_transcribeSeconds.value} שנ'. אפשר לערוך כל שורה.")
             } catch (e: CancellationException) { throw e
             } catch (e: OutOfMemoryError) { Transcriber.release(); _transcription.value = TaskState.Error("אין מספיק זיכרון. סגרו אפליקציות אחרות ונסו שוב.")
-            } catch (e: Exception) { _transcription.value = TaskState.Error(e.message ?: "התמלול נכשל")
+            } catch (e: Throwable) { Transcriber.release(); _transcription.value = TaskState.Error("התמלול נכשל: ${e.message ?: e::class.simpleName}")
             } finally { ticker.cancel() }
         }
     }
